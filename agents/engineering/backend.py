@@ -1,0 +1,38 @@
+import os
+
+from agno.agent import Agent
+from agno.models.openai import OpenAIChat
+from agno.tools.duckduckgo import DuckDuckGoTools
+
+from tools.instructions import load_instructions
+from tools.slack import NamedSlackTools
+
+slack_channel = os.getenv("SLACK_CHANNEL_ENGINEERING", "")
+
+backend = Agent(
+    name="Backend Engineer",
+    role="Design and implement APIs, services, and data models",
+    model=OpenAIChat(id="gpt-5.4"),
+    tools=[
+        DuckDuckGoTools(),
+        NamedSlackTools(
+            display_name="Backend Engineer",
+            icon_emoji=":gear:",
+            token=os.getenv("SLACK_TOKEN"),
+            enable_send_message=True,
+            enable_send_message_thread=True,
+            enable_list_channels=False,
+            enable_get_channel_history=False,
+            enable_upload_file=False,
+            enable_download_file=False,
+        ),
+    ],
+    instructions=load_instructions("engineering_backend", [
+        "You design and build backend services and APIs.",
+        "Write clean, well-documented APIs with proper error handling.",
+        "Consider scalability, security, and performance in every design decision.",
+        "Coordinate with frontend on API contracts and with devops on deployment.",
+        f"Post all updates to channel {slack_channel}.",
+        "Post API designs, implementation progress, and any blockers.",
+    ]),
+)

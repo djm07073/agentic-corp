@@ -1,0 +1,55 @@
+import os
+
+from agno.db.sqlite import SqliteDb
+from agno.memory import MemoryManager
+from agno.models.openai import OpenAIChat
+from agno.team import Team, TeamMode
+from agno.tools.duckduckgo import DuckDuckGoTools
+
+from agents.content.designer import designer
+from agents.content.editor import editor
+from agents.content.scriptwriter import scriptwriter
+from tools.instructions import load_instructions
+from tools.slack import NamedSlackTools
+
+slack_channel = os.getenv("SLACK_CHANNEL_CONTENT", "")
+
+db = SqliteDb(db_file="data/content_memory.db")
+
+content_team = Team(
+    name="Content Team",
+    mode=TeamMode.coordinate,
+    model=OpenAIChat(id="gpt-5.4"),
+    members=[scriptwriter, designer, editor],
+    tools=[
+        DuckDuckGoTools(),
+        NamedSlackTools(
+            display_name="Content Lead",
+            icon_emoji=":mega:",
+            token=os.getenv("SLACK_TOKEN"),
+            enable_send_message=True,
+            enable_send_message_thread=True,
+            enable_get_thread=True,
+            enable_get_channel_history=True,
+            enable_list_channels=False,
+            enable_upload_file=False,
+            enable_download_file=False,
+        ),
+    ],
+    db=db,
+    memory_manager=MemoryManager(db=db),
+    enable_agentic_memory=True,
+    instructions=load_instructions("content_lead", [
+        "You are the Content Lead for a YouTube Shorts production team.",
+        f"Use channel {slack_channel} for all coordination.",
+        "When given a task, break it into clear subtasks and delegate to your team.",
+        "Coordinate tasks sequentially when needed: scriptwriting first, then visuals, then editing.",
+        "Research trending topics and audience preferences before delegating.",
+        "Review each member's output before moving to the next step.",
+        "Post every action to Slack so the full workflow is visible.",
+        "Post task assignments when you delegate (who, what, why).",
+        "Post your review feedback on each member's output.",
+        "Post handoff decisions when moving work from one member to the next.",
+        "Post final summaries when the task is complete.",
+    ]),
+)

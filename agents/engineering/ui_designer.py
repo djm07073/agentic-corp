@@ -1,0 +1,38 @@
+import os
+
+from agno.agent import Agent
+from agno.models.openai import OpenAIChat
+from agno.tools.duckduckgo import DuckDuckGoTools
+
+from tools.instructions import load_instructions
+from tools.slack import NamedSlackTools
+
+slack_channel = os.getenv("SLACK_CHANNEL_ENGINEERING", "")
+
+ui_designer = Agent(
+    name="UI Designer",
+    role="Design user interfaces, wireframes, and visual specs for the product",
+    model=OpenAIChat(id="gpt-5.4"),
+    tools=[
+        DuckDuckGoTools(),
+        NamedSlackTools(
+            display_name="UI Designer",
+            icon_emoji=":paintbrush:",
+            token=os.getenv("SLACK_TOKEN"),
+            enable_send_message=True,
+            enable_send_message_thread=True,
+            enable_upload_file=True,
+            enable_list_channels=False,
+            enable_get_channel_history=False,
+            enable_download_file=False,
+        ),
+    ],
+    instructions=load_instructions("engineering_ui_designer", [
+        "You design user interfaces for web and mobile products.",
+        "Create clear wireframes and visual specs the frontend team can implement.",
+        "Follow modern UI/UX best practices and accessibility standards.",
+        "Research competitor designs and current trends before proposing solutions.",
+        f"Post all updates to channel {slack_channel}.",
+        "Post your design rationale and share wireframes/mockups with the team.",
+    ]),
+)
