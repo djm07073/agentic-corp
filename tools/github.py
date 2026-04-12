@@ -17,10 +17,14 @@ class GitHubTools(Toolkit):
         self.register(self.list_repos)
         self.register(self.create_issue)
         self.register(self.list_issues)
+        self.register(self.comment_on_issue)
         self.register(self.create_pr)
         self.register(self.list_prs)
         self.register(self.review_pr)
         self.register(self.merge_pr)
+        self.register(self.get_branch_protection)
+        self.register(self.set_branch_protection)
+        self.register(self.run_gh_api)
 
     def _workspace_for(self, repo: str) -> str:
         """get the local workspace path for a repo."""
@@ -119,3 +123,80 @@ class GitHubTools(Toolkit):
         """merge a pull request. method: merge, squash, or rebase."""
         args = ["pr", "merge", str(pr_number), "--repo", repo, f"--{method}", "--delete-branch"]
         return json.dumps(self._run_gh(args, repo))
+
+    def comment_on_issue(self, repo: str, issue_number: int, body: str) -> str:
+        """post a comment on a GitHub issue or pull request."""
+        args = ["issue", "comment", str(issue_number), "--repo", repo, "--body", body]
+        return json.dumps(self._run_gh(args, repo))
+
+    def get_branch_protection(self, repo: str, branch: str = "main") -> str:
+        """get branch protection rules for a branch."""
+        return json.dumps(self._run_gh(
+            ["api", f"repos/{repo}/branches/{branch}/protection", "--jq", "."],
+            repo,
+        ))
+
+    def set_branch_protection(
+        self,
+        repo: str,
+        branch: str = "main",
+        require_pr: bool = True,
+        required_approvals: int = 1,
+        dismiss_stale_reviews: bool = True,
+        require_status_checks: bool = True,
+        require_up_to_date: bool = True,
+        require_conversation_resolution: bool = True,
+        enforce_admins: bool = True,
+        block_force_push: bool = True,
+        block_deletions: bool = True,
+    ) -> str:
+        """set branch protection rules for a branch. configures PR requirements,
+        status checks, admin enforcement, and push restrictions.
+        """
+        body = {
+            "required_pull_request_reviews": {
+                "required_approving_review_count": required_approvals,
+                "dismiss_stale_reviews": dismiss_stale_reviews,
+            } if require_pr else None,
+            "required_status_checks": {
+                "strict": require_up_to_date,
+                "contexts": [],
+            } if require_status_checks else None,
+            "enforce_admins": enforce_admins,
+            "required_conversation_resolution": require_conversation_resolution,
+            "restrictions": None,
+            "allow_force_pushes": not block_force_push,
+            "allow_deletions": not block_deletions,
+        }
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/branches/{branch}/protection",
+             "--method", "PUT", "--input", "-"],
+            capture_output=True,
+            text=True,
+            input=json.dumps(body),
+            timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "output": result.stdout.strip()[:4000]})
+
+    def run_gh_api(self, endpoint: str, method: str = "GET", body: str = "") -> str:
+        """run an arbitrary GitHub API call via gh api. use for any GitHub
+        operation not covered by other tools. endpoint is relative to
+        api.github.com, e.g. 'repos/owner/repo/labels'.
+        """
+        args = ["api", endpoint, "--method", method]
+        if body and method in ("POST", "PUT", "PATCH"):
+            args += ["--input", "-"]
+        result = subprocess.run(
+            ["gh"] + args,
+            capture_output=True,
+            text=True,
+            input=body if body else None,
+            timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "output": result.stdout.strip()[:4000]})
