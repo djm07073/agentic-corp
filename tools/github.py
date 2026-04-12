@@ -1,17 +1,20 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 
 from agno.tools import Toolkit
 
+WORKSPACES_DIR = Path(os.getenv("AGENT_WORKSPACES", os.path.expanduser("~/dev/agent-workspaces")))
+
 
 class GitHubTools(Toolkit):
-    """tools for managing GitHub issues and pull requests via gh CLI."""
+    """tools for managing GitHub repos, issues, and pull requests via gh CLI."""
 
-    def __init__(self, repo: str | None = None, workspace_dir: str | None = None):
+    def __init__(self):
         super().__init__(name="github_tools")
-        self.repo = repo or os.getenv("GITHUB_REPO", "")
-        self.workspace_dir = workspace_dir or os.getenv("CODEX_WORKSPACE", ".")
+        self.register(self.clone_repo)
+        self.register(self.list_repos)
         self.register(self.create_issue)
         self.register(self.list_issues)
         self.register(self.create_pr)
@@ -19,15 +22,21 @@ class GitHubTools(Toolkit):
         self.register(self.review_pr)
         self.register(self.merge_pr)
 
-    def _run_gh(self, args: list[str]) -> dict:
+    def _workspace_for(self, repo: str) -> str:
+        """get the local workspace path for a repo."""
+        repo_name = repo.split("/")[-1] if "/" in repo else repo
+        return str(WORKSPACES_DIR / repo_name)
+
+    def _run_gh(self, args: list[str], repo: str = "") -> dict:
         """run a gh CLI command and return parsed output."""
+        cwd = self._workspace_for(repo) if repo else None
         try:
             result = subprocess.run(
                 ["gh"] + args,
                 capture_output=True,
                 text=True,
-                timeout=30,
-                cwd=self.workspace_dir,
+                timeout=60,
+                cwd=cwd if cwd and Path(cwd).exists() else None,
                 env={
                     **os.environ,
                     "GH_TOKEN": os.getenv("GITHUB_TOKEN", ""),
@@ -39,50 +48,74 @@ class GitHubTools(Toolkit):
         except subprocess.TimeoutExpired:
             return {"status": "error", "message": "gh command timed out"}
 
-    def create_issue(self, title: str, body: str, labels: str = "") -> str:
-        """create a GitHub issue. labels is a comma-separated string."""
-        args = ["issue", "create", "--title", title, "--body", body]
-        if self.repo:
-            args += ["--repo", self.repo]
+    def clone_repo(self, repo: str) -> str:
+        """clone a GitHub repo to the agent workspace directory.
+        repo should be in owner/name format, e.g. 'canu0205/agentic-corp'.
+        if already cloned, pulls latest changes instead.
+        """
+        workspace = self._workspace_for(repo)
+        WORKSPACES_DIR.mkdir(parents=True, exist_ok=True)
+
+        if Path(workspace).exists():
+            result = subprocess.run(
+                ["git", "pull"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                cwd=workspace,
+                env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            )
+            return json.dumps({
+                "status": "ok" if result.returncode == 0 else "error",
+                "action": "pulled",
+                "workspace": workspace,
+                "output": result.stdout.strip() or result.stderr.strip(),
+            })
+
+        result = self._run_gh(["repo", "clone", repo, workspace])
+        result["workspace"] = workspace
+        result["action"] = "cloned"
+        return json.dumps(result)
+
+    def list_repos(self, owner: str = "", limit: int = 10) -> str:
+        """list repos accessible to the agent's GitHub account."""
+        args = ["repo", "list", "--limit", str(limit), "--json", "name,owner,visibility,updatedAt"]
+        if owner:
+            args.insert(2, owner)
+        return json.dumps(self._run_gh(args))
+
+    def create_issue(self, repo: str, title: str, body: str, labels: str = "") -> str:
+        """create a GitHub issue. repo in owner/name format."""
+        args = ["issue", "create", "--repo", repo, "--title", title, "--body", body]
         if labels:
             args += ["--label", labels]
-        return json.dumps(self._run_gh(args))
+        return json.dumps(self._run_gh(args, repo))
 
-    def list_issues(self, state: str = "open", limit: int = 10) -> str:
-        """list GitHub issues."""
-        args = ["issue", "list", "--state", state, "--limit", str(limit), "--json",
-                "number,title,state,assignees,labels,createdAt"]
-        if self.repo:
-            args += ["--repo", self.repo]
-        return json.dumps(self._run_gh(args))
+    def list_issues(self, repo: str, state: str = "open", limit: int = 10) -> str:
+        """list GitHub issues for a repo."""
+        args = ["issue", "list", "--repo", repo, "--state", state, "--limit", str(limit),
+                "--json", "number,title,state,assignees,labels,createdAt"]
+        return json.dumps(self._run_gh(args, repo))
 
-    def create_pr(self, title: str, body: str, head: str = "", base: str = "main") -> str:
-        """create a pull request. head is the source branch."""
-        args = ["pr", "create", "--title", title, "--body", body, "--base", base]
-        if self.repo:
-            args += ["--repo", self.repo]
+    def create_pr(self, repo: str, title: str, body: str, head: str = "", base: str = "main") -> str:
+        """create a pull request. repo in owner/name format."""
+        args = ["pr", "create", "--repo", repo, "--title", title, "--body", body, "--base", base]
         if head:
             args += ["--head", head]
-        return json.dumps(self._run_gh(args))
+        return json.dumps(self._run_gh(args, repo))
 
-    def list_prs(self, state: str = "open", limit: int = 10) -> str:
-        """list pull requests."""
-        args = ["pr", "list", "--state", state, "--limit", str(limit), "--json",
-                "number,title,state,author,createdAt,headRefName"]
-        if self.repo:
-            args += ["--repo", self.repo]
-        return json.dumps(self._run_gh(args))
+    def list_prs(self, repo: str, state: str = "open", limit: int = 10) -> str:
+        """list pull requests for a repo."""
+        args = ["pr", "list", "--repo", repo, "--state", state, "--limit", str(limit),
+                "--json", "number,title,state,author,createdAt,headRefName"]
+        return json.dumps(self._run_gh(args, repo))
 
-    def review_pr(self, pr_number: int, body: str, action: str = "comment") -> str:
+    def review_pr(self, repo: str, pr_number: int, body: str, action: str = "comment") -> str:
         """review a pull request. action: approve, request-changes, or comment."""
-        args = ["pr", "review", str(pr_number), f"--{action}", "--body", body]
-        if self.repo:
-            args += ["--repo", self.repo]
-        return json.dumps(self._run_gh(args))
+        args = ["pr", "review", str(pr_number), "--repo", repo, f"--{action}", "--body", body]
+        return json.dumps(self._run_gh(args, repo))
 
-    def merge_pr(self, pr_number: int, method: str = "squash") -> str:
+    def merge_pr(self, repo: str, pr_number: int, method: str = "squash") -> str:
         """merge a pull request. method: merge, squash, or rebase."""
-        args = ["pr", "merge", str(pr_number), f"--{method}", "--delete-branch"]
-        if self.repo:
-            args += ["--repo", self.repo]
-        return json.dumps(self._run_gh(args))
+        args = ["pr", "merge", str(pr_number), "--repo", repo, f"--{method}", "--delete-branch"]
+        return json.dumps(self._run_gh(args, repo))

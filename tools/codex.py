@@ -2,24 +2,35 @@ import json
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 
 from agno.tools import Toolkit
+
+WORKSPACES_DIR = Path(os.getenv("AGENT_WORKSPACES", os.path.expanduser("~/dev/agent-workspaces")))
 
 
 class CodexTools(Toolkit):
     """tools for running codex CLI in headless mode to implement coding tasks."""
 
-    def __init__(self, workspace_dir: str | None = None):
+    def __init__(self):
         super().__init__(name="codex_tools")
-        self.workspace_dir = workspace_dir or os.getenv("CODEX_WORKSPACE", ".")
         self.register(self.run_codex)
         self.register(self.review_code)
 
-    def run_codex(self, task: str) -> str:
+    def _workspace_for(self, repo: str) -> str:
+        """get the local workspace path for a repo."""
+        repo_name = repo.split("/")[-1] if "/" in repo else repo
+        return str(WORKSPACES_DIR / repo_name)
+
+    def run_codex(self, task: str, repo: str = "") -> str:
         """run codex CLI in full-auto mode to implement a coding task.
-        the task should be a clear description of what to build, fix, or change.
-        codex will read the repo, write code, and commit changes.
+        task: clear description of what to build, fix, or change.
+        repo: owner/name format (e.g. 'canu0205/agentic-corp'). must be cloned first via clone_repo.
         """
+        workspace = self._workspace_for(repo) if repo else os.getenv("CODEX_WORKSPACE", ".")
+        if not Path(workspace).exists():
+            return json.dumps({"status": "error", "message": f"workspace not found: {workspace}. clone the repo first."})
+
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             output_path = f.name
 
@@ -28,7 +39,7 @@ class CodexTools(Toolkit):
                 [
                     "codex", "exec",
                     "--full-auto",
-                    "-C", self.workspace_dir,
+                    "-C", workspace,
                     "-o", output_path,
                     task,
                 ],
@@ -67,10 +78,15 @@ class CodexTools(Toolkit):
             except OSError:
                 pass
 
-    def review_code(self, focus: str = "") -> str:
-        """run codex code review on the current repo state.
-        optionally provide a focus area like 'security' or 'performance'.
+    def review_code(self, repo: str = "", focus: str = "") -> str:
+        """run codex code review on a repo.
+        repo: owner/name format. must be cloned first.
+        focus: optional area like 'security' or 'performance'.
         """
+        workspace = self._workspace_for(repo) if repo else os.getenv("CODEX_WORKSPACE", ".")
+        if not Path(workspace).exists():
+            return json.dumps({"status": "error", "message": f"workspace not found: {workspace}. clone the repo first."})
+
         prompt = f"review the code, focusing on: {focus}" if focus else ""
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
@@ -79,7 +95,7 @@ class CodexTools(Toolkit):
         try:
             cmd = [
                 "codex", "exec", "review",
-                "-C", self.workspace_dir,
+                "-C", workspace,
                 "-o", output_path,
             ]
             if prompt:
