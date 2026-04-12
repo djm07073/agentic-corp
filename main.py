@@ -185,6 +185,11 @@ async def github_webhook(request: Request):
     if event == "ping":
         return {"status": "ok", "message": "pong"}
 
+    # ignore events triggered by the agent account itself to prevent feedback loops
+    sender = data.get("sender", {}).get("login", "")
+    if sender == GITHUB_AGENT_USERNAME:
+        return {"status": "ok", "skipped": "self-triggered"}
+
     mention = _extract_github_mention(event, data)
     if not mention:
         return {"status": "ok"}
