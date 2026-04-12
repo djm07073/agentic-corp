@@ -10,6 +10,7 @@ from agents.engineering.backend import backend
 from agents.engineering.devops import devops
 from agents.engineering.frontend import frontend
 from agents.engineering.ui_designer import ui_designer
+from tools.github import GitHubTools
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -23,6 +24,7 @@ engineering_team = Team(
     model=OpenAIChat(id="gpt-5.4"),
     members=[ui_designer, frontend, backend, devops],
     tools=[
+        GitHubTools(),
         DuckDuckGoTools(),
         NamedSlackTools(
             display_name="Tech Lead",
@@ -51,5 +53,7 @@ engineering_team = Team(
         "Post your technical review feedback on each member's output.",
         "Post handoff decisions when moving work between members.",
         "Post final summaries when the task is complete.",
+        "Use GitHub tools to create issues, review PRs, and merge completed work.",
+        "Create GitHub issues when breaking down tasks for team members.",
     ]),
 )

@@ -4,6 +4,7 @@ from agno.agent import Agent
 from agno.models.openai import OpenAIChat
 from agno.tools.duckduckgo import DuckDuckGoTools
 
+from tools.codex import CodexTools
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -14,6 +15,7 @@ backend = Agent(
     role="Design and implement APIs, services, and data models",
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
+        CodexTools(),
         DuckDuckGoTools(),
         NamedSlackTools(
             display_name="Backend Engineer",
@@ -34,5 +36,7 @@ backend = Agent(
         "Coordinate with frontend on API contracts and with devops on deployment.",
         f"Post all updates to channel {slack_channel}.",
         "Post API designs, implementation progress, and any blockers.",
+        "Use run_codex to write and commit code. Describe the task clearly.",
+        "Use review_code before submitting your work.",
     ]),
 )
