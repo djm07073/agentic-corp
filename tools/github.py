@@ -13,17 +13,32 @@ class GitHubTools(Toolkit):
 
     def __init__(self):
         super().__init__(name="github_tools")
+        # repo
         self.register(self.clone_repo)
         self.register(self.list_repos)
+        self.register(self.read_file)
+        self.register(self.list_files)
+        self.register(self.create_branch)
+        self.register(self.list_branches)
+        # issues
         self.register(self.create_issue)
         self.register(self.list_issues)
+        self.register(self.close_issue)
         self.register(self.comment_on_issue)
+        self.register(self.assign_issue)
+        self.register(self.create_label)
+        self.register(self.add_labels)
+        # pull requests
         self.register(self.create_pr)
         self.register(self.list_prs)
+        self.register(self.get_pr_diff)
         self.register(self.review_pr)
         self.register(self.merge_pr)
+        self.register(self.close_pr)
+        # settings
         self.register(self.get_branch_protection)
         self.register(self.set_branch_protection)
+        # escape hatch
         self.register(self.run_gh_api)
 
     def _workspace_for(self, repo: str) -> str:
@@ -88,6 +103,60 @@ class GitHubTools(Toolkit):
             args.insert(2, owner)
         return json.dumps(self._run_gh(args))
 
+    def read_file(self, repo: str, path: str, ref: str = "") -> str:
+        """read a file from a GitHub repo without cloning.
+        path is relative to repo root, e.g. 'src/main.py'.
+        ref is optional branch/tag/sha, defaults to the default branch.
+        """
+        endpoint = f"repos/{repo}/contents/{path}"
+        if ref:
+            endpoint += f"?ref={ref}"
+        result = self._run_gh(["api", endpoint, "--jq", ".content"])
+        if result.get("status") == "error":
+            return json.dumps(result)
+        import base64
+        try:
+            decoded = base64.b64decode(result["output"]).decode("utf-8")
+            return json.dumps({"status": "ok", "content": decoded[:8000]})
+        except Exception:
+            return json.dumps(result)
+
+    def list_files(self, repo: str, path: str = "", ref: str = "") -> str:
+        """list files in a directory of a GitHub repo without cloning.
+        path is relative to repo root, empty string for root.
+        """
+        endpoint = f"repos/{repo}/contents/{path}"
+        if ref:
+            endpoint += f"?ref={ref}"
+        return json.dumps(self._run_gh(
+            ["api", endpoint, "--jq", "[.[] | {name, type, path}]"],
+        ))
+
+    def create_branch(self, repo: str, branch: str, from_branch: str = "main") -> str:
+        """create a new branch from an existing branch."""
+        # get the sha of the source branch
+        sha_result = self._run_gh(
+            ["api", f"repos/{repo}/git/ref/heads/{from_branch}", "--jq", ".object.sha"],
+        )
+        if sha_result.get("status") == "error":
+            return json.dumps(sha_result)
+        sha = sha_result["output"]
+        body = json.dumps({"ref": f"refs/heads/{branch}", "sha": sha})
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/git/refs", "--method", "POST", "--input", "-"],
+            capture_output=True, text=True, input=body, timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "branch": branch, "from": from_branch})
+
+    def list_branches(self, repo: str, limit: int = 10) -> str:
+        """list branches in a repo."""
+        return json.dumps(self._run_gh(
+            ["api", f"repos/{repo}/branches?per_page={limit}", "--jq", "[.[] | {name, protected}]"],
+        ))
+
     def create_issue(self, repo: str, title: str, body: str, labels: str = "") -> str:
         """create a GitHub issue. repo in owner/name format."""
         args = ["issue", "create", "--repo", repo, "--title", title, "--body", body]
@@ -119,15 +188,71 @@ class GitHubTools(Toolkit):
         args = ["pr", "review", str(pr_number), "--repo", repo, f"--{action}", "--body", body]
         return json.dumps(self._run_gh(args, repo))
 
+    def get_pr_diff(self, repo: str, pr_number: int) -> str:
+        """get the diff of a pull request for code review."""
+        args = ["pr", "diff", str(pr_number), "--repo", repo]
+        result = self._run_gh(args, repo)
+        if result.get("status") == "ok" and result.get("output"):
+            result["output"] = result["output"][:8000]
+        return json.dumps(result)
+
     def merge_pr(self, repo: str, pr_number: int, method: str = "squash") -> str:
         """merge a pull request. method: merge, squash, or rebase."""
         args = ["pr", "merge", str(pr_number), "--repo", repo, f"--{method}", "--delete-branch"]
+        return json.dumps(self._run_gh(args, repo))
+
+    def close_pr(self, repo: str, pr_number: int) -> str:
+        """close a pull request without merging."""
+        args = ["pr", "close", str(pr_number), "--repo", repo]
+        return json.dumps(self._run_gh(args, repo))
+
+    def close_issue(self, repo: str, issue_number: int, reason: str = "completed") -> str:
+        """close a GitHub issue. reason: completed or not_planned."""
+        args = ["issue", "close", str(issue_number), "--repo", repo, "--reason", reason]
         return json.dumps(self._run_gh(args, repo))
 
     def comment_on_issue(self, repo: str, issue_number: int, body: str) -> str:
         """post a comment on a GitHub issue or pull request."""
         args = ["issue", "comment", str(issue_number), "--repo", repo, "--body", body]
         return json.dumps(self._run_gh(args, repo))
+
+    def assign_issue(self, repo: str, issue_number: int, assignees: str) -> str:
+        """assign users to a GitHub issue. assignees is comma-separated usernames."""
+        body = json.dumps({"assignees": [a.strip() for a in assignees.split(",")]})
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/issues/{issue_number}/assignees",
+             "--method", "POST", "--input", "-"],
+            capture_output=True, text=True, input=body, timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "issue": issue_number, "assignees": assignees})
+
+    def create_label(self, repo: str, name: str, color: str = "ededed", description: str = "") -> str:
+        """create a label on a repo. color is hex without #, e.g. 'ff0000'."""
+        body = json.dumps({"name": name, "color": color, "description": description})
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/labels", "--method", "POST", "--input", "-"],
+            capture_output=True, text=True, input=body, timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "label": name})
+
+    def add_labels(self, repo: str, issue_number: int, labels: str) -> str:
+        """add labels to an issue or PR. labels is comma-separated names."""
+        body = json.dumps({"labels": [l.strip() for l in labels.split(",")]})
+        result = subprocess.run(
+            ["gh", "api", f"repos/{repo}/issues/{issue_number}/labels",
+             "--method", "POST", "--input", "-"],
+            capture_output=True, text=True, input=body, timeout=60,
+            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+        )
+        if result.returncode != 0:
+            return json.dumps({"status": "error", "stderr": result.stderr.strip()})
+        return json.dumps({"status": "ok", "issue": issue_number, "labels": labels})
 
     def get_branch_protection(self, repo: str, branch: str = "main") -> str:
         """get branch protection rules for a branch."""
