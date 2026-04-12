@@ -70,7 +70,7 @@ if __name__ == "__main__":
     app = create_app(args.team)
     uvicorn.run(
         app,
-        host="127.0.0.1",
+        host=os.getenv("HOST", "127.0.0.1"),
         port=args.port,
         timeout_graceful_shutdown=300,  # wait up to 5 min for in-flight tasks
     )

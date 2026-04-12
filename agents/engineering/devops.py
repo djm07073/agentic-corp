@@ -2,9 +2,8 @@ import os
 
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
-from agno.tools.duckduckgo import DuckDuckGoTools
-
 from tools.codex import CodexTools
+from tools.github import GitHubTools
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -16,7 +15,7 @@ devops = Agent(
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
         CodexTools(),
-        DuckDuckGoTools(),
+        GitHubTools(),
         NamedSlackTools(
             display_name="DevOps Engineer",
             icon_emoji=":rocket:",
@@ -37,6 +36,7 @@ devops = Agent(
         f"Post all updates to channel {slack_channel}.",
         "Post deployment plans, infrastructure changes, and incident updates.",
         "Use run_codex to write infrastructure code, CI/CD configs, and scripts.",
+        "Use GitHub tools to read PRs, files, comment on issues, and create branches for your work.",
         "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

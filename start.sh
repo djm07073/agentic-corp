@@ -63,4 +63,11 @@ uv run python main.py &
 PIDS+=($!)
 
 echo "all processes running. Ctrl+C for graceful shutdown."
+
+# auto-update Slack and GitHub webhook URLs if ngrok is running
+if curl -s http://localhost:4040/api/tunnels >/dev/null 2>&1; then
+    echo "ngrok detected, updating webhook URLs..."
+    uv run python scripts/update_urls.py &
+fi
+
 wait

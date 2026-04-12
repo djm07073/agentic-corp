@@ -3,6 +3,8 @@ import os
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
 
+from tools.codex import CodexTools
+from tools.github import GitHubTools
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -13,6 +15,8 @@ ui_designer = Agent(
     role="Design user interfaces, wireframes, and visual specs for the product",
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
+        CodexTools(),
+        GitHubTools(),
         NamedSlackTools(
             display_name="UI Designer",
             icon_emoji=":paintbrush:",
@@ -32,6 +36,8 @@ ui_designer = Agent(
         "Research competitor designs and current trends before proposing solutions.",
         f"Post all updates to channel {slack_channel}.",
         "Post your design rationale and share wireframes/mockups with the team.",
+        "Use GitHub tools to read PRs, files, comment on issues, and create branches for your work.",
+        "Use review_code to review visual implementation quality.",
         "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

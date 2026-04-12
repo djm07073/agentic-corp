@@ -2,9 +2,8 @@ import os
 
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
-from agno.tools.duckduckgo import DuckDuckGoTools
-
 from tools.codex import CodexTools
+from tools.github import GitHubTools
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -16,7 +15,7 @@ backend = Agent(
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
         CodexTools(),
-        DuckDuckGoTools(),
+        GitHubTools(),
         NamedSlackTools(
             display_name="Backend Engineer",
             icon_emoji=":gear:",
@@ -38,6 +37,7 @@ backend = Agent(
         "Post API designs, implementation progress, and any blockers.",
         "Use run_codex to write and commit code. Describe the task clearly.",
         "Use review_code before submitting your work.",
+        "Use GitHub tools to read PRs, files, comment on issues, and create branches for your work.",
         "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )
