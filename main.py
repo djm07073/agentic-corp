@@ -1,17 +1,21 @@
-"""gateway that dispatches Slack events to team workers by channel ID.
+"""gateway that dispatches Slack events and GitHub webhooks to team workers.
 
 Slack only allows one event subscription URL per app. This lightweight
 FastAPI server receives all events at /slack/events and forwards them
-to the correct team worker running on its own port.
+to the correct team worker running on its own port. It also receives
+GitHub webhooks and posts to Slack when the agent account is mentioned.
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from slack_sdk import WebClient
 from starlette.responses import JSONResponse
 
 load_dotenv()
@@ -40,6 +44,11 @@ WORKER_SLACK_PREFIX = {
     WORKER_PORTS["engineering"]: "/slack/engineering",
     WORKER_PORTS["hr"]: "/slack/hr",
 }
+
+GITHUB_AGENT_USERNAME = os.getenv("GITHUB_AGENT_USERNAME", "")
+GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
+SLACK_TOKEN = os.getenv("SLACK_TOKEN", "")
+SLACK_CHANNEL_ENGINEERING = os.getenv("SLACK_CHANNEL_ENGINEERING", "")
 
 app = FastAPI(title="agentic-corp gateway")
 
@@ -88,6 +97,114 @@ async def dispatch_slack_event(request: Request):
         if not isinstance(r, Exception):
             return JSONResponse(content=r.json(), status_code=r.status_code)
     return {"status": "ok"}
+
+
+def _verify_github_signature(body: bytes, signature: str) -> bool:
+    """verify GitHub webhook signature."""
+    if not GITHUB_WEBHOOK_SECRET:
+        return True  # skip verification if no secret configured
+    expected = "sha256=" + hmac.new(
+        GITHUB_WEBHOOK_SECRET.encode(), body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
+def _extract_github_mention(event: str, data: dict) -> dict | None:
+    """extract mention details from a GitHub webhook event. returns None if not a mention."""
+    if not GITHUB_AGENT_USERNAME:
+        return None
+
+    mention = f"@{GITHUB_AGENT_USERNAME}"
+    body = ""
+    context = ""
+    url = ""
+    repo = data.get("repository", {}).get("full_name", "")
+    sender = data.get("sender", {}).get("login", "")
+
+    if event == "issues" and data.get("action") in ("opened", "edited", "assigned"):
+        issue = data.get("issue", {})
+        body = (issue.get("body") or "") + " " + (issue.get("title") or "")
+        context = f"issue #{issue.get('number')} \"{issue.get('title')}\""
+        url = issue.get("html_url", "")
+        # also trigger if assigned directly
+        if data.get("action") == "assigned":
+            assignee = data.get("assignee", {}).get("login", "")
+            if assignee == GITHUB_AGENT_USERNAME:
+                body = mention  # force match
+
+    elif event == "issue_comment":
+        comment = data.get("comment", {})
+        issue = data.get("issue", {})
+        body = comment.get("body") or ""
+        context = f"comment on issue #{issue.get('number')} \"{issue.get('title')}\""
+        url = comment.get("html_url", "")
+
+    elif event == "pull_request" and data.get("action") in ("opened", "edited", "review_requested"):
+        pr = data.get("pull_request", {})
+        body = (pr.get("body") or "") + " " + (pr.get("title") or "")
+        context = f"PR #{pr.get('number')} \"{pr.get('title')}\""
+        url = pr.get("html_url", "")
+        if data.get("action") == "review_requested":
+            reviewer = data.get("requested_reviewer", {}).get("login", "")
+            if reviewer == GITHUB_AGENT_USERNAME:
+                body = mention
+
+    elif event == "pull_request_review_comment" or event == "pull_request_review":
+        comment = data.get("comment") or data.get("review") or {}
+        pr = data.get("pull_request", {})
+        body = comment.get("body") or ""
+        context = f"review on PR #{pr.get('number')} \"{pr.get('title')}\""
+        url = comment.get("html_url", "")
+
+    if mention.lower() not in body.lower():
+        return None
+
+    return {
+        "repo": repo,
+        "sender": sender,
+        "context": context,
+        "url": url,
+        "body": body[:500],
+    }
+
+
+@app.post("/github/webhooks")
+async def github_webhook(request: Request):
+    """receive GitHub webhooks and post to #engineering when the agent account is mentioned."""
+    body = await request.body()
+    signature = request.headers.get("X-Hub-Signature-256", "")
+
+    if not _verify_github_signature(body, signature):
+        return JSONResponse(status_code=403, content={"error": "invalid signature"})
+
+    event = request.headers.get("X-GitHub-Event", "")
+    data = json.loads(body)
+
+    # ping event from webhook setup
+    if event == "ping":
+        return {"status": "ok", "message": "pong"}
+
+    mention = _extract_github_mention(event, data)
+    if not mention:
+        return {"status": "ok"}
+
+    # post to #engineering slack channel
+    slack = WebClient(token=SLACK_TOKEN)
+    message = (
+        f"*GitHub mention in {mention['repo']}*\n"
+        f">{mention['context']}\n"
+        f">from @{mention['sender']}\n"
+        f">{mention['url']}\n\n"
+        f"{mention['body'][:300]}"
+    )
+    slack.chat_postMessage(
+        channel=SLACK_CHANNEL_ENGINEERING,
+        text=message,
+        username="GitHub",
+        icon_emoji=":octocat:",
+    )
+
+    return {"status": "ok", "mention": "forwarded to slack"}
 
 
 if __name__ == "__main__":
