@@ -188,9 +188,9 @@ async def github_webhook(request: Request):
     if not mention:
         return {"status": "ok"}
 
-    # post to #engineering slack channel
+    # post notification to #engineering slack channel (for human visibility)
     slack = WebClient(token=SLACK_TOKEN)
-    message = (
+    slack_message = (
         f"*GitHub mention in {mention['repo']}*\n"
         f">{mention['context']}\n"
         f">from @{mention['sender']}\n"
@@ -199,12 +199,28 @@ async def github_webhook(request: Request):
     )
     slack.chat_postMessage(
         channel=SLACK_CHANNEL_ENGINEERING,
-        text=message,
+        text=slack_message,
         username="GitHub",
         icon_emoji=":octocat:",
     )
 
-    return {"status": "ok", "mention": "forwarded to slack"}
+    # trigger the engineering team directly via Agno API
+    eng_worker = f"http://127.0.0.1:{WORKER_PORTS['engineering']}"
+    task_message = (
+        f"GitHub task from @{mention['sender']} in {mention['repo']}:\n"
+        f"{mention['context']}\n"
+        f"URL: {mention['url']}\n\n"
+        f"{mention['body'][:500]}\n\n"
+        f"Review this and take action. Post updates to Slack."
+    )
+    async with httpx.AsyncClient() as client:
+        await client.post(
+            f"{eng_worker}/teams/engineering-team/runs",
+            data={"message": task_message, "stream": "false"},
+            timeout=10,
+        )
+
+    return {"status": "ok", "mention": "forwarded to slack and engineering team"}
 
 
 if __name__ == "__main__":
