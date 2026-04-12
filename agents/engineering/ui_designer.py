@@ -2,7 +2,6 @@ import os
 
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
-from agno.tools.duckduckgo import DuckDuckGoTools
 
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
@@ -14,7 +13,6 @@ ui_designer = Agent(
     role="Design user interfaces, wireframes, and visual specs for the product",
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
-        DuckDuckGoTools(),
         NamedSlackTools(
             display_name="UI Designer",
             icon_emoji=":paintbrush:",

@@ -4,7 +4,6 @@ from agno.db.sqlite import SqliteDb
 from agno.memory import MemoryManager
 from agno.models.openai import OpenAIChat
 from agno.team import Team, TeamMode
-from agno.tools.duckduckgo import DuckDuckGoTools
 
 from agents.engineering.backend import backend
 from agents.engineering.devops import devops
@@ -25,7 +24,6 @@ engineering_team = Team(
     members=[ui_designer, frontend, backend, devops],
     tools=[
         GitHubTools(),
-        DuckDuckGoTools(),
         NamedSlackTools(
             display_name="Tech Lead",
             icon_emoji=":hammer_and_wrench:",

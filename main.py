@@ -188,7 +188,7 @@ async def github_webhook(request: Request):
     if not mention:
         return {"status": "ok"}
 
-    # post notification to #engineering slack channel (for human visibility)
+    # post notification to #engineering and capture the thread ts
     slack = WebClient(token=SLACK_TOKEN)
     slack_message = (
         f"*GitHub mention in {mention['repo']}*\n"
@@ -197,28 +197,36 @@ async def github_webhook(request: Request):
         f">{mention['url']}\n\n"
         f"{mention['body'][:300]}"
     )
-    slack.chat_postMessage(
+    result = slack.chat_postMessage(
         channel=SLACK_CHANNEL_ENGINEERING,
         text=slack_message,
         username="GitHub",
         icon_emoji=":octocat:",
     )
+    thread_ts = result["ts"]
 
-    # trigger the engineering team directly via Agno API
+    # trigger the engineering team directly via Agno API.
+    # include the thread_ts so the team replies under the notification.
     eng_worker = f"http://127.0.0.1:{WORKER_PORTS['engineering']}"
     task_message = (
         f"GitHub task from @{mention['sender']} in {mention['repo']}:\n"
         f"{mention['context']}\n"
         f"URL: {mention['url']}\n\n"
         f"{mention['body'][:500]}\n\n"
-        f"Review this and take action. Post updates to Slack."
+        f"Reply in the Slack thread (channel={SLACK_CHANNEL_ENGINEERING}, thread_ts={thread_ts}).\n"
+        f"Use send_message_thread for ALL responses -- do not post top-level messages.\n"
+        f"Review this and take action."
     )
+    # fire-and-forget: don't await since team runs take minutes
     async with httpx.AsyncClient() as client:
-        await client.post(
-            f"{eng_worker}/teams/engineering-team/runs",
-            data={"message": task_message, "stream": "false"},
-            timeout=10,
-        )
+        try:
+            await client.post(
+                f"{eng_worker}/teams/engineering-team/runs",
+                data={"message": task_message, "stream": "false"},
+                timeout=5,
+            )
+        except httpx.ReadTimeout:
+            pass  # expected -- the team run continues in the background
 
     return {"status": "ok", "mention": "forwarded to slack and engineering team"}
 
