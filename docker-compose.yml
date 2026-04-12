@@ -1,4 +1,12 @@
 services:
+  proxy:
+    build: ../CLIProxyAPI
+    volumes:
+      - ${CLI_PROXY_AUTH:-~/.cli-proxy-api}:/root/.cli-proxy-api
+      - ../CLIProxyAPI/config.yaml:/CLIProxyAPI/config.yaml:ro
+    # no ports exposed -- only reachable by other containers via http://proxy:8317
+    restart: unless-stopped
+
   gateway:
     build: .
     command: uv run python main.py
@@ -8,10 +16,12 @@ services:
     environment:
       - HOST=0.0.0.0
       - PORT=7777
+      - OPENAI_BASE_URL=http://proxy:8317/v1
       - WORKER_URL_CONTENT=http://content-worker:7778
       - WORKER_URL_ENGINEERING=http://engineering-worker:7779
       - WORKER_URL_HR=http://hr-worker:7780
     depends_on:
+      - proxy
       - content-worker
       - engineering-worker
       - hr-worker
@@ -23,8 +33,11 @@ services:
     env_file: .env
     environment:
       - HOST=0.0.0.0
+      - OPENAI_BASE_URL=http://proxy:8317/v1
     volumes:
       - app-data:/app/data
+    depends_on:
+      - proxy
     restart: unless-stopped
 
   engineering-worker:
@@ -33,10 +46,13 @@ services:
     env_file: .env
     environment:
       - HOST=0.0.0.0
+      - OPENAI_BASE_URL=http://proxy:8317/v1
       - AGENT_WORKSPACES=/workspaces
     volumes:
       - app-data:/app/data
       - agent-workspaces:/workspaces
+    depends_on:
+      - proxy
     restart: unless-stopped
 
   hr-worker:
@@ -45,8 +61,11 @@ services:
     env_file: .env
     environment:
       - HOST=0.0.0.0
+      - OPENAI_BASE_URL=http://proxy:8317/v1
     volumes:
       - app-data:/app/data
+    depends_on:
+      - proxy
     restart: unless-stopped
 
 volumes:
