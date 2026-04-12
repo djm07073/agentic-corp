@@ -7,8 +7,11 @@ dependencies = [
     "agno[slack,openai]",
     "ddgs>=9.13.0",
     "fal_client",
+    "fastapi>=0.135.3",
+    "httpx>=0.28.1",
     "python-dotenv",
     "sqlalchemy>=2.0.49",
+    "uvicorn>=0.44.0",
 ]
 
 [tool.hatch.build.targets.wheel]
