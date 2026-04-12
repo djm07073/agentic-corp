@@ -51,5 +51,7 @@ content_team = Team(
         "Post your review feedback on each member's output.",
         "Post handoff decisions when moving work from one member to the next.",
         "Post final summaries when the task is complete.",
+        "IMPORTANT: all your communication must go through Slack tool calls (send_message).",
+        "Your direct response should only be 'done' or empty. Never duplicate what you already posted to Slack.",
     ]),
 )

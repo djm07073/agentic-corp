@@ -49,5 +49,7 @@ hr_team = Team(
         "Post all decisions and reasoning to Slack transparently.",
         "Post performance summaries, instruction changes, and policy updates to the HR channel.",
         "When updating instructions, explain what changed and why.",
+        "IMPORTANT: all your communication must go through Slack tool calls (send_message).",
+        "Your direct response should only be 'done' or empty. Never duplicate what you already posted to Slack.",
     ]),
 )

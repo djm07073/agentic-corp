@@ -55,5 +55,7 @@ engineering_team = Team(
         "Post final summaries when the task is complete.",
         "Use GitHub tools to create issues, review PRs, and merge completed work.",
         "Create GitHub issues when breaking down tasks for team members.",
+        "IMPORTANT: all your communication must go through Slack tool calls (send_message).",
+        "Your direct response should only be 'done' or empty. Never duplicate what you already posted to Slack.",
     ]),
 )
