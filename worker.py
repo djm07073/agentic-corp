@@ -68,4 +68,9 @@ if __name__ == "__main__":
     import uvicorn
 
     app = create_app(args.team)
-    uvicorn.run(app, host="127.0.0.1", port=args.port)
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=args.port,
+        timeout_graceful_shutdown=300,  # wait up to 5 min for in-flight tasks
+    )
