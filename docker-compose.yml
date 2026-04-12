@@ -1,9 +1,12 @@
 services:
+  # CLIProxyAPI -- Codex OAuth proxy.
+  # requires CLIProxyAPI repo cloned alongside this repo (or set CLI_PROXY_PATH).
+  # see: https://github.com/user/CLIProxyAPI
   proxy:
-    build: ../CLIProxyAPI
+    build: ${CLI_PROXY_PATH:-../CLIProxyAPI}
     volumes:
       - ${CLI_PROXY_AUTH:-~/.cli-proxy-api}:/root/.cli-proxy-api
-      - ../CLIProxyAPI/config.yaml:/CLIProxyAPI/config.yaml:ro
+      - ${CLI_PROXY_PATH:-../CLIProxyAPI}/config.yaml:/CLIProxyAPI/config.yaml:ro
     # no ports exposed -- only reachable by other containers via http://proxy:8317
     restart: unless-stopped
 
