@@ -23,10 +23,17 @@ AI agent corporation running on [Agno](https://github.com/agno-agi/agno) + Slack
 
 ## Architecture
 
+- **Parallel workers** -- each team runs as its own process (`worker.py`) on a dedicated port, so one team's heavy workload never blocks another
+- **Gateway** (`main.py`) -- lightweight FastAPI dispatcher on port 7777 that routes Slack events to the correct worker by channel ID. Broadcast channels (`#townhall`) fan out to all workers concurrently
 - **One Slack app** with `chat:write.customize` scope -- each agent posts under its own display name and emoji
-- **Event dispatcher** at `/slack/events` routes incoming Slack events to the correct team handler based on channel ID. Broadcast channels (`#townhall`) fan out to all teams
 - **Dynamic instructions** -- agents load company policies (`data/policies.txt`) + HR feedback (`data/instructions/{agent}.txt`) on top of their base instructions. HR can rewrite an agent's instructions to effectively fire and rehire
 - **Performance scoring** -- HR tracks agent scores in SQLite across categories (communication, quality, efficiency, collaboration)
+
+```
+ngrok -> :7777 gateway -> :7778 content worker
+                        -> :7779 engineering worker
+                        -> :7780 hr worker
+```
 
 ## Setup
 
@@ -37,8 +44,8 @@ uv sync
 # copy and fill in env vars
 cp .env.example .env
 
-# run
-uv run python main.py
+# run all workers + gateway
+./start.sh
 ```
 
 ### Slack app setup
