@@ -49,6 +49,7 @@ GITHUB_AGENT_USERNAME = os.getenv("GITHUB_AGENT_USERNAME", "")
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 SLACK_TOKEN = os.getenv("SLACK_TOKEN", "")
 SLACK_CHANNEL_ENGINEERING = os.getenv("SLACK_CHANNEL_ENGINEERING", "")
+SLACK_OWNER_USER_ID = os.getenv("SLACK_OWNER_USER_ID", "")
 
 app = FastAPI(title="agentic-corp gateway")
 
@@ -188,10 +189,11 @@ async def github_webhook(request: Request):
     if not mention:
         return {"status": "ok"}
 
-    # post notification to #engineering and capture the thread ts
+    # post notification to #engineering, mention the owner, and capture the thread ts
     slack = WebClient(token=SLACK_TOKEN)
+    owner_mention = f"<@{SLACK_OWNER_USER_ID}> " if SLACK_OWNER_USER_ID else ""
     slack_message = (
-        f"*GitHub mention in {mention['repo']}*\n"
+        f"{owner_mention}*GitHub mention in {mention['repo']}*\n"
         f">{mention['context']}\n"
         f">from @{mention['sender']}\n"
         f">{mention['url']}\n\n"
@@ -208,14 +210,17 @@ async def github_webhook(request: Request):
     # trigger the engineering team directly via Agno API.
     # include the thread_ts so the team replies under the notification.
     eng_worker = f"http://127.0.0.1:{WORKER_PORTS['engineering']}"
+    owner_ref = f"<@{SLACK_OWNER_USER_ID}>" if SLACK_OWNER_USER_ID else "the owner"
     task_message = (
         f"GitHub task from @{mention['sender']} in {mention['repo']}:\n"
         f"{mention['context']}\n"
         f"URL: {mention['url']}\n\n"
         f"{mention['body'][:500]}\n\n"
-        f"Reply in the Slack thread (channel={SLACK_CHANNEL_ENGINEERING}, thread_ts={thread_ts}).\n"
-        f"Use send_message_thread for ALL responses -- do not post top-level messages.\n"
-        f"Review this and take action."
+        f"IMPORTANT RULES:\n"
+        f"1. Use ONLY send_message_thread(channel=\"{SLACK_CHANNEL_ENGINEERING}\", thread_ts=\"{thread_ts}\", text=...) for all responses.\n"
+        f"2. NEVER use send_message. Only send_message_thread with the thread_ts above.\n"
+        f"3. Mention {owner_ref} in your first reply so they get notified.\n"
+        f"4. Review this and take action."
     )
     # fire-and-forget: don't await since team runs take minutes
     async with httpx.AsyncClient() as client:
