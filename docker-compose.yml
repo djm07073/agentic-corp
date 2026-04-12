@@ -1,0 +1,54 @@
+services:
+  gateway:
+    build: .
+    command: uv run python main.py
+    ports:
+      - "${PORT:-7777}:7777"
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=7777
+      - WORKER_URL_CONTENT=http://content-worker:7778
+      - WORKER_URL_ENGINEERING=http://engineering-worker:7779
+      - WORKER_URL_HR=http://hr-worker:7780
+    depends_on:
+      - content-worker
+      - engineering-worker
+      - hr-worker
+    restart: unless-stopped
+
+  content-worker:
+    build: .
+    command: uv run python worker.py --team content --port 7778
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+    volumes:
+      - app-data:/app/data
+    restart: unless-stopped
+
+  engineering-worker:
+    build: .
+    command: uv run python worker.py --team engineering --port 7779
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+      - AGENT_WORKSPACES=/workspaces
+    volumes:
+      - app-data:/app/data
+      - agent-workspaces:/workspaces
+    restart: unless-stopped
+
+  hr-worker:
+    build: .
+    command: uv run python worker.py --team hr --port 7780
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+    volumes:
+      - app-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  app-data:
+  agent-workspaces:

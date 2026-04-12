@@ -20,29 +20,27 @@ from starlette.responses import JSONResponse
 
 load_dotenv()
 
-# worker ports
-WORKER_PORTS = {
-    "content": 7778,
-    "engineering": 7779,
-    "hr": 7780,
+# worker URLs: configurable for Docker (service names) or local (127.0.0.1)
+WORKER_URLS = {
+    "content": os.getenv("WORKER_URL_CONTENT", "http://127.0.0.1:7778"),
+    "engineering": os.getenv("WORKER_URL_ENGINEERING", "http://127.0.0.1:7779"),
+    "hr": os.getenv("WORKER_URL_HR", "http://127.0.0.1:7780"),
 }
 
-# channel -> list of worker URLs to forward to.
-# broadcast channels (townhall, social) fan out to all workers.
-ALL_WORKERS = [f"http://127.0.0.1:{p}" for p in WORKER_PORTS.values()]
+WORKER_SLACK_PREFIX = {
+    "content": "/slack/content",
+    "engineering": "/slack/engineering",
+    "hr": "/slack/hr",
+}
+
+# channel -> list of (worker_url, prefix) to forward to.
+ALL_WORKERS = list(WORKER_URLS.values())
 CHANNEL_WORKERS = {
-    os.getenv("SLACK_CHANNEL_CONTENT"): [f"http://127.0.0.1:{WORKER_PORTS['content']}"],
-    os.getenv("SLACK_CHANNEL_ENGINEERING"): [f"http://127.0.0.1:{WORKER_PORTS['engineering']}"],
-    os.getenv("SLACK_CHANNEL_HR"): [f"http://127.0.0.1:{WORKER_PORTS['hr']}"],
+    os.getenv("SLACK_CHANNEL_CONTENT"): [WORKER_URLS["content"]],
+    os.getenv("SLACK_CHANNEL_ENGINEERING"): [WORKER_URLS["engineering"]],
+    os.getenv("SLACK_CHANNEL_HR"): [WORKER_URLS["hr"]],
     os.getenv("SLACK_CHANNEL_TOWNHALL"): ALL_WORKERS,
     os.getenv("SLACK_CHANNEL_SOCIAL"): ALL_WORKERS,
-}
-
-# each worker mounts its slack interface under a prefix
-WORKER_SLACK_PREFIX = {
-    WORKER_PORTS["content"]: "/slack/content",
-    WORKER_PORTS["engineering"]: "/slack/engineering",
-    WORKER_PORTS["hr"]: "/slack/hr",
 }
 
 GITHUB_AGENT_USERNAME = os.getenv("GITHUB_AGENT_USERNAME", "")
@@ -84,11 +82,13 @@ async def dispatch_slack_event(request: Request):
     if retry:
         headers["X-Slack-Retry-Num"] = retry
 
+    # resolve worker URL -> prefix mapping
+    url_to_prefix = {url: WORKER_SLACK_PREFIX[name] for name, url in WORKER_URLS.items()}
+
     async with httpx.AsyncClient() as client:
         tasks = []
         for worker_url in workers:
-            port = int(worker_url.rsplit(":", 1)[1])
-            prefix = WORKER_SLACK_PREFIX[port]
+            prefix = url_to_prefix.get(worker_url, "")
             tasks.append(
                 client.post(f"{worker_url}{prefix}/events", content=body, headers=headers)
             )
@@ -214,7 +214,7 @@ async def github_webhook(request: Request):
 
     # trigger the engineering team directly via Agno API.
     # include the thread_ts so the team replies under the notification.
-    eng_worker = f"http://127.0.0.1:{WORKER_PORTS['engineering']}"
+    eng_worker = WORKER_URLS["engineering"]
     owner_ref = f"<@{SLACK_OWNER_USER_ID}>" if SLACK_OWNER_USER_ID else "the owner"
     task_message = (
         f"GitHub task from @{mention['sender']} in {mention['repo']}:\n"
@@ -244,4 +244,8 @@ async def github_webhook(request: Request):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=7777)
+    uvicorn.run(
+        app,
+        host=os.getenv("HOST", "127.0.0.1"),
+        port=int(os.getenv("PORT", "7777")),
+    )
