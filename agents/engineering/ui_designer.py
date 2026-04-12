@@ -32,5 +32,6 @@ ui_designer = Agent(
         "Research competitor designs and current trends before proposing solutions.",
         f"Post all updates to channel {slack_channel}.",
         "Post your design rationale and share wireframes/mockups with the team.",
+        "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

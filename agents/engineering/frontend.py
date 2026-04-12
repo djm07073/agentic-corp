@@ -38,5 +38,6 @@ frontend = Agent(
         "Post when you start, any blockers, and when implementation is ready for review.",
         "Use run_codex to write and commit code. Describe the task clearly.",
         "Use review_code before submitting your work.",
+        "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

@@ -37,5 +37,6 @@ devops = Agent(
         f"Post all updates to channel {slack_channel}.",
         "Post deployment plans, infrastructure changes, and incident updates.",
         "Use run_codex to write infrastructure code, CI/CD configs, and scripts.",
+        "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

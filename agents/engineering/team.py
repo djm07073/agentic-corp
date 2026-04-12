@@ -53,7 +53,10 @@ engineering_team = Team(
         "Post final summaries when the task is complete.",
         "Use GitHub tools to create issues, review PRs, and merge completed work.",
         "Create GitHub issues when breaking down tasks for team members.",
-        "IMPORTANT: all your communication must go through Slack tool calls (send_message).",
+        "IMPORTANT: all your communication must go through Slack tool calls.",
         "Your direct response should only be 'done' or empty. Never duplicate what you already posted to Slack.",
+        "THREADING: if the task includes a thread_ts, you MUST use send_message_thread with that thread_ts for ALL Slack messages.",
+        "When delegating to members, ALWAYS include the thread_ts in the task so they reply in the same thread.",
+        "When working on a GitHub issue, assign rachella29 to it using assign_issue so it shows who is working on it.",
     ]),
 )
