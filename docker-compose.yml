@@ -68,6 +68,21 @@ services:
       - proxy
     restart: unless-stopped
 
+  # ngrok tunnel for local dev only. not needed on remote servers with a public domain.
+  # start with: docker compose --profile local up -d
+  ngrok:
+    image: ngrok/ngrok:latest
+    command: http gateway:7777
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN:-}
+    ports:
+      - "4040:4040"
+    depends_on:
+      - gateway
+    profiles:
+      - local
+    restart: unless-stopped
+
 volumes:
   app-data:
   agent-workspaces:
