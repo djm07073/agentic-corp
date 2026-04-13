@@ -13,10 +13,10 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     apt-get update && apt-get install -y gh && \
     rm -rf /var/lib/apt/lists/*
 
-# node + codex CLI
+# node + codex CLI + claude code CLI
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y nodejs && \
-    npm install -g @openai/codex && \
+    npm install -g @openai/codex @anthropic-ai/claude-code && \
     rm -rf /var/lib/apt/lists/*
 
 # uv

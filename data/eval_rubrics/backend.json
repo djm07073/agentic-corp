@@ -1,0 +1,61 @@
+{
+  "name": "backend_rubric",
+  "version": 1,
+  "description": "Weighted rubric for evaluating backend implementations. Security and correctness weighted highest because backend failures are often invisible until they cause data loss or breach.",
+  "scale": "1-10 per criterion. hard_threshold is the minimum acceptable score; failing any one criterion blocks merge regardless of weighted average.",
+  "criteria": [
+    {
+      "key": "correctness",
+      "weight": 0.20,
+      "hard_threshold": 7,
+      "description": "Does the implementation match the acceptance criteria? Edge cases handled (empty, null, boundary, concurrency)? Tests cover the contract?"
+    },
+    {
+      "key": "security",
+      "weight": 0.20,
+      "hard_threshold": 8,
+      "description": "Authn/authz checks on every endpoint. Input validation/sanitization. No SQL injection, SSRF, path traversal, secret leakage. Least-privilege credentials."
+    },
+    {
+      "key": "api_contract_stability",
+      "weight": 0.12,
+      "hard_threshold": 7,
+      "description": "Backwards-compatible changes by default. Breaking changes require version bump and migration plan. Schema documented (OpenAPI/types)."
+    },
+    {
+      "key": "data_integrity",
+      "weight": 0.12,
+      "hard_threshold": 8,
+      "description": "Transactions used for multi-write ops. Migrations are reversible or have explicit rollback plan. Idempotency keys for retryable side effects."
+    },
+    {
+      "key": "observability",
+      "weight": 0.10,
+      "hard_threshold": 6,
+      "description": "Structured logs at decision points. Errors include enough context to diagnose without reproducing. Metrics on critical paths (latency, error rate)."
+    },
+    {
+      "key": "failure_safety",
+      "weight": 0.10,
+      "hard_threshold": 6,
+      "description": "Timeouts on every external call. Retries with backoff where safe. Circuit breakers / graceful degradation for downstream failures."
+    },
+    {
+      "key": "performance",
+      "weight": 0.08,
+      "hard_threshold": 5,
+      "description": "No N+1 queries. Indexes on filter/join columns. Pagination on list endpoints. Caching where it actually helps."
+    },
+    {
+      "key": "maintainability",
+      "weight": 0.08,
+      "hard_threshold": 6,
+      "description": "Single responsibility per module. Side effects isolated and testable. Naming reflects intent. Dead code removed."
+    }
+  ],
+  "verdicts": {
+    "APPROVE": "All hard_thresholds met AND weighted score >= 7.5.",
+    "REQUEST_CHANGES": "Any hard_threshold missed OR weighted score < 7.5. Provide actionable fixes per failing criterion.",
+    "BLOCK": "Security hard_threshold missed, irreversible data migration without owner approval, or 5+ consecutive REQUEST_CHANGES rounds. Mention owner."
+  }
+}

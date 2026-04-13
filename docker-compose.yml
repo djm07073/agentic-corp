@@ -1,6 +1,17 @@
 services:
-  # CLIProxyAPI -- Codex OAuth proxy.
+  # CLIProxyAPI -- OAuth proxy for Codex (OpenAI) AND Claude (Anthropic).
   # requires CLIProxyAPI repo cloned alongside this repo (or set CLI_PROXY_PATH).
+  # setup:
+  #   1. `cli-proxy-api --codex-login`  -> ~/.cli-proxy-api/codex-{email}.json
+  #   2. `cli-proxy-api --claude-login` -> ~/.cli-proxy-api/claude-{email}.json
+  #   3. enable both providers in CLIProxyAPI/config.yaml (auth.providers: [] to skip API-key check)
+  # consumers:
+  #   - OpenAIChat agents -> OPENAI_BASE_URL=http://proxy:8317/v1  (ChatGPT subscription via OAuth)
+  #   - Claude agents     -> ANTHROPIC_BASE_URL=http://proxy:8317  (Claude Max subscription via OAuth)
+  # NOTE on paths:
+  #   OpenAI SDK calls {base}/chat/completions  -> base MUST end in /v1
+  #   Anthropic SDK calls {base}/v1/messages    -> base MUST NOT include /v1 (else /v1/v1/messages 404)
+  #   Claude also requires ANTHROPIC_AUTH_TOKEN (dummy is fine; CLIProxyAPI handles real auth).
   # see: https://github.com/user/CLIProxyAPI
   proxy:
     build: ${CLI_PROXY_PATH:-../CLIProxyAPI}
@@ -50,10 +61,20 @@ services:
     environment:
       - HOST=0.0.0.0
       - OPENAI_BASE_URL=http://proxy:8317/v1
+      # Claude via CLIProxyAPI OAuth (same proxy, Anthropic-compatible endpoint).
+      # requires `cli-proxy-api --claude-login` on host and Claude provider enabled in proxy config.yaml.
+      # base URL is host:port only -- Anthropic SDK appends /v1/messages itself.
+      - ANTHROPIC_BASE_URL=http://proxy:8317
+      # dummy token: CLIProxyAPI ignores it but both Claude Code CLI and the anthropic python SDK
+      # (used by agno's Claude model in plan_reviewer) refuse to start without SOME value.
+      - ANTHROPIC_AUTH_TOKEN=sk-cli-proxy-dummy
+      - ANTHROPIC_API_KEY=sk-cli-proxy-dummy
       - AGENT_WORKSPACES=/workspaces
     volumes:
       - app-data:/app/data
       - agent-workspaces:/workspaces
+      # Claude Code OAuth credentials. Run `claude login` on the host first.
+      - ${CLAUDE_CODE_AUTH:-~/.claude}:/root/.claude
     depends_on:
       - proxy
     restart: unless-stopped

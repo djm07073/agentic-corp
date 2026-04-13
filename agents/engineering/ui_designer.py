@@ -3,6 +3,7 @@ import os
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
 
+from tools.claude_code import ClaudeCodeTools
 from tools.codex import CodexTools
 from tools.github import GitHubTools
 from tools.instructions import load_instructions
@@ -16,6 +17,7 @@ ui_designer = Agent(
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
         CodexTools(),
+        ClaudeCodeTools(),
         GitHubTools(),
         NamedSlackTools(
             display_name="UI Designer",
@@ -37,7 +39,7 @@ ui_designer = Agent(
         f"Post all updates to channel {slack_channel}.",
         "Post your design rationale and share wireframes/mockups with the team.",
         "Use GitHub tools to read PRs, files, comment on issues, and create branches for your work.",
-        "Use review_code to review visual implementation quality.",
+        "Use review_code (codex) or review_code_with_claude to review visual implementation quality. Prefer claude code for nuanced UX/accessibility reviews.",
         "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),
 )

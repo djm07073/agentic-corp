@@ -1,0 +1,55 @@
+{
+  "name": "frontend_rubric",
+  "version": 1,
+  "description": "Weighted rubric for evaluating frontend implementations. Inspired by Anthropic's harness design (design + originality weighted highest, since craft and functionality are baseline expectations).",
+  "scale": "1-10 per criterion. hard_threshold is the minimum acceptable score; failing any one criterion blocks merge regardless of weighted average.",
+  "criteria": [
+    {
+      "key": "design_quality",
+      "weight": 0.25,
+      "hard_threshold": 6,
+      "description": "Visual coherence and distinct identity. Does the UI feel intentional and unified, not a default template?"
+    },
+    {
+      "key": "originality",
+      "weight": 0.20,
+      "hard_threshold": 5,
+      "description": "Custom decisions vs generic AI-style patterns. Penalize stock shadcn-defaults, off-the-shelf hero sections, lorem layouts."
+    },
+    {
+      "key": "craft",
+      "weight": 0.15,
+      "hard_threshold": 6,
+      "description": "Typography hierarchy, spacing rhythm, color harmony, contrast ratios. Does it look hand-tuned?"
+    },
+    {
+      "key": "functionality",
+      "weight": 0.15,
+      "hard_threshold": 7,
+      "description": "Does every interactive element work? Loading/error/empty states present? No dead links or broken handlers?"
+    },
+    {
+      "key": "accessibility",
+      "weight": 0.10,
+      "hard_threshold": 7,
+      "description": "ARIA labels, keyboard navigation, focus order, contrast >= WCAG AA. Screen reader friendly."
+    },
+    {
+      "key": "responsiveness",
+      "weight": 0.08,
+      "hard_threshold": 6,
+      "description": "Works on mobile, tablet, desktop. No horizontal scroll, no overflow, no broken layouts at 320px–1920px."
+    },
+    {
+      "key": "performance",
+      "weight": 0.07,
+      "hard_threshold": 5,
+      "description": "No unnecessary re-renders. Bundle size reasonable. Images optimized. No blocking long tasks."
+    }
+  ],
+  "verdicts": {
+    "APPROVE": "All hard_thresholds met AND weighted score >= 7.0.",
+    "REQUEST_CHANGES": "Any hard_threshold missed OR weighted score < 7.0. Provide actionable fixes per failing criterion.",
+    "BLOCK": "Critical safety/security issue, irreversible change without owner approval, or 5+ consecutive REQUEST_CHANGES rounds. Mention owner."
+  }
+}

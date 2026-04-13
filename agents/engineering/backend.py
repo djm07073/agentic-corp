@@ -2,6 +2,7 @@ import os
 
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
+from tools.claude_code import ClaudeCodeTools
 from tools.codex import CodexTools
 from tools.github import GitHubTools
 from tools.instructions import load_instructions
@@ -15,6 +16,7 @@ backend = Agent(
     model=OpenAIChat(id="gpt-5.4"),
     tools=[
         CodexTools(),
+        ClaudeCodeTools(),
         GitHubTools(),
         NamedSlackTools(
             display_name="Backend Engineer",
@@ -35,8 +37,8 @@ backend = Agent(
         "Coordinate with frontend on API contracts and with devops on deployment.",
         f"Post all updates to channel {slack_channel}.",
         "Post API designs, implementation progress, and any blockers.",
-        "Use run_codex to write and commit code. Describe the task clearly.",
-        "Use review_code before submitting your work.",
+        "You have two coding CLIs: run_codex (fast, single-file edits) and run_claude_code (multi-step refactors, complex reasoning). Pick the right one per task.",
+        "Use review_code (codex) or review_code_with_claude before submitting your work.",
         "Use GitHub tools to read PRs, files, comment on issues, and create branches for your work.",
         "THREADING: if your task includes a thread_ts, use send_message_thread with that thread_ts for ALL Slack messages. Never post top-level.",
     ]),

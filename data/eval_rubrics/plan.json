@@ -1,0 +1,60 @@
+{
+  "name": "plan_rubric",
+  "version": 1,
+  "description": "Weighted rubric for reviewing a sprint contract (plan) BEFORE generators start work. Applied by plan_reviewer. Goal: catch plan-level mistakes cheaply, before expensive generation/revision cycles.",
+  "scale": "1-10 per criterion. hard_threshold is the minimum acceptable score; failing any one criterion blocks generator delegation until the plan is revised.",
+  "criteria": [
+    {
+      "key": "clarity",
+      "weight": 0.18,
+      "hard_threshold": 7,
+      "description": "Every deliverable is stated without ambiguity. A stranger could read the contract and know what is being built."
+    },
+    {
+      "key": "measurability",
+      "weight": 0.20,
+      "hard_threshold": 7,
+      "description": "Every acceptance_criterion is objectively verifiable. No 'feels good', 'works well'. Maps to a specific rubric key in frontend.json / backend.json."
+    },
+    {
+      "key": "scope_fit",
+      "weight": 0.15,
+      "hard_threshold": 6,
+      "description": "Plan matches the request. Not over-engineered (gold-plating), not under-specified. Out-of-scope section is explicit."
+    },
+    {
+      "key": "risk_coverage",
+      "weight": 0.15,
+      "hard_threshold": 6,
+      "description": "Irreversible operations (data migrations, public API changes, secret rotation, destructive deploys) are flagged and have rollback/escalation plans."
+    },
+    {
+      "key": "dependency_map",
+      "weight": 0.12,
+      "hard_threshold": 6,
+      "description": "Inter-member dependencies are explicit. Which work blocks which? Parallelizable vs sequential is stated."
+    },
+    {
+      "key": "rubric_alignment",
+      "weight": 0.10,
+      "hard_threshold": 6,
+      "description": "Each deliverable maps to specific criteria in the relevant evaluator rubric. Evaluator knows exactly what to score without guessing."
+    },
+    {
+      "key": "reversibility_notes",
+      "weight": 0.10,
+      "hard_threshold": 5,
+      "description": "One-way doors are explicitly marked. Each deliverable has a rollback or deprecation path where applicable."
+    }
+  ],
+  "verdicts": {
+    "APPROVE_PLAN": "All hard_thresholds met AND weighted score >= 7.0. Tech Lead may proceed to delegate to generators.",
+    "REVISE_PLAN": "Any hard_threshold missed OR weighted score < 7.0. Tech Lead must update the contract and re-submit.",
+    "NEEDS_MORE_CONTEXT": "Plan cannot be scored because of missing information from the original request. Tech Lead must ask the owner or stakeholder before proceeding."
+  },
+  "anti_patterns": [
+    "Proposing NEW deliverables or NEW scope. Reviewer critiques what is there, never expands the contract.",
+    "Rejecting for stylistic preference. Only score against rubric criteria.",
+    "Approving a plan with unresolved hard_threshold failures just to keep momentum."
+  ]
+}
