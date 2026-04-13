@@ -46,6 +46,22 @@ class GitHubTools(Toolkit):
         repo_name = repo.split("/")[-1] if "/" in repo else repo
         return str(WORKSPACES_DIR / repo_name)
 
+    def _build_env(self) -> dict:
+        """build subprocess env that authenticates both gh and git over HTTPS.
+        mirrors tools/codex.py::_build_env so clone/pull calls outside codex
+        also succeed (no credential helper, no on-disk token).
+        """
+        token = os.getenv("GITHUB_TOKEN", "")
+        # preserve both GITHUB_TOKEN (codex parity) and GH_TOKEN (gh CLI).
+        env = {**os.environ, "GITHUB_TOKEN": token, "GH_TOKEN": token}
+        if token:
+            # configure git via environment so the token never touches disk.
+            # see: https://git-scm.com/docs/git-config#ENVIRONMENT
+            env["GIT_CONFIG_COUNT"] = "1"
+            env["GIT_CONFIG_KEY_0"] = f"url.https://x-access-token:{token}@github.com/.insteadOf"
+            env["GIT_CONFIG_VALUE_0"] = "https://github.com/"
+        return env
+
     def _run_gh(self, args: list[str], repo: str = "") -> dict:
         """run a gh CLI command and return parsed output."""
         cwd = self._workspace_for(repo) if repo else None
@@ -56,10 +72,7 @@ class GitHubTools(Toolkit):
                 text=True,
                 timeout=60,
                 cwd=cwd if cwd and Path(cwd).exists() else None,
-                env={
-                    **os.environ,
-                    "GH_TOKEN": os.getenv("GITHUB_TOKEN", ""),
-                },
+                env=self._build_env(),
             )
             if result.returncode != 0:
                 return {"status": "error", "stderr": result.stderr.strip()}
@@ -82,7 +95,7 @@ class GitHubTools(Toolkit):
                 text=True,
                 timeout=60,
                 cwd=workspace,
-                env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+                env=self._build_env(),
             )
             return json.dumps({
                 "status": "ok" if result.returncode == 0 else "error",
@@ -145,7 +158,7 @@ class GitHubTools(Toolkit):
         result = subprocess.run(
             ["gh", "api", f"repos/{repo}/git/refs", "--method", "POST", "--input", "-"],
             capture_output=True, text=True, input=body, timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
@@ -223,7 +236,7 @@ class GitHubTools(Toolkit):
             ["gh", "api", f"repos/{repo}/issues/{issue_number}/assignees",
              "--method", "POST", "--input", "-"],
             capture_output=True, text=True, input=body, timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
@@ -235,7 +248,7 @@ class GitHubTools(Toolkit):
         result = subprocess.run(
             ["gh", "api", f"repos/{repo}/labels", "--method", "POST", "--input", "-"],
             capture_output=True, text=True, input=body, timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
@@ -248,7 +261,7 @@ class GitHubTools(Toolkit):
             ["gh", "api", f"repos/{repo}/issues/{issue_number}/labels",
              "--method", "POST", "--input", "-"],
             capture_output=True, text=True, input=body, timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
@@ -300,7 +313,7 @@ class GitHubTools(Toolkit):
             text=True,
             input=json.dumps(body),
             timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
@@ -320,7 +333,7 @@ class GitHubTools(Toolkit):
             text=True,
             input=body if body else None,
             timeout=60,
-            env={**os.environ, "GH_TOKEN": os.getenv("GITHUB_TOKEN", "")},
+            env=self._build_env(),
         )
         if result.returncode != 0:
             return json.dumps({"status": "error", "stderr": result.stderr.strip()})
