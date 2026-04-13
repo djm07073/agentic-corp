@@ -52,6 +52,22 @@ Set fixed `https://your-domain/slack/events` and `https://your-domain/github/web
 4. Install to workspace, invite the bot to each channel
 5. For local auto-update only: click "Generate Tokens" and copy both access + refresh tokens into `.env`
 
+## Data & backup
+
+Runtime state (agent memories, HR scores, PR review threads) lives in SQLite under `./data/` on the host, bind-mounted into the Docker containers at `/app/data`. Same DBs whether you run `./start.sh` or `docker compose up`.
+
+Backup: `tar czf backup.tgz data/`
+Migrate to remote: `rsync -a data/ user@remote:/path/to/agentic-corp/data/`
+
+### Migrating from an older setup (named `app-data` volume)
+If you previously ran a version that used a Docker named volume:
+```bash
+docker compose --profile local down
+docker run --rm -v agentic-corp_app-data:/src -v $(pwd)/data:/dst alpine cp -a /src/. /dst/
+# then start with the new bind-mount config
+./dev.sh
+```
+
 ## GitHub webhook setup
 
 In the agent-managed repo: Settings > Webhooks > Add webhook

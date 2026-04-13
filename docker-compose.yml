@@ -39,7 +39,7 @@ services:
       - HOST=0.0.0.0
       - OPENAI_BASE_URL=http://proxy:8317/v1
     volumes:
-      - app-data:/app/data
+      - ./data:/app/data
     depends_on:
       - proxy
     restart: unless-stopped
@@ -53,7 +53,7 @@ services:
       - OPENAI_BASE_URL=http://proxy:8317/v1
       - AGENT_WORKSPACES=/workspaces
     volumes:
-      - app-data:/app/data
+      - ./data:/app/data
       - agent-workspaces:/workspaces
       # mount only the codex auth file (not the full ~/.codex directory) so the
       # container cannot read sessions, history, memories, etc.
@@ -73,7 +73,7 @@ services:
       - HOST=0.0.0.0
       - OPENAI_BASE_URL=http://proxy:8317/v1
     volumes:
-      - app-data:/app/data
+      - ./data:/app/data
     depends_on:
       - proxy
     restart: unless-stopped
@@ -94,5 +94,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  app-data:
   agent-workspaces:
