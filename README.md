@@ -32,7 +32,7 @@ cp .env.example .env   # fill in tokens, channel IDs
 `./dev.sh` runs `docker compose --profile local up -d` then updates Slack and GitHub webhook URLs to the new ngrok URL (since the free tier rotates the URL on every restart).
 
 ```bash
-docker compose --profile local logs -f    # logs
+docker compose --profile local logs -f    # view logs
 docker compose --profile local down        # stop
 ```
 
