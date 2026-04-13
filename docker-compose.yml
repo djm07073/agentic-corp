@@ -5,7 +5,8 @@ services:
   proxy:
     build: ${CLI_PROXY_PATH:-../CLIProxyAPI}
     volumes:
-      - ${CLI_PROXY_AUTH:-~/.cli-proxy-api}:/root/.cli-proxy-api
+      # Docker Compose does not expand ~, so use ${HOME}. override with CLI_PROXY_AUTH for non-standard locations.
+      - ${CLI_PROXY_AUTH:-${HOME}/.cli-proxy-api}:/root/.cli-proxy-api
       - ${CLI_PROXY_PATH:-../CLIProxyAPI}/config.yaml:/CLIProxyAPI/config.yaml:ro
     # no ports exposed -- only reachable by other containers via http://proxy:8317
     restart: unless-stopped
