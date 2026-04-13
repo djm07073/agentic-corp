@@ -25,12 +25,14 @@ WORKER_URLS = {
     "content": os.getenv("WORKER_URL_CONTENT", "http://127.0.0.1:7778"),
     "engineering": os.getenv("WORKER_URL_ENGINEERING", "http://127.0.0.1:7779"),
     "hr": os.getenv("WORKER_URL_HR", "http://127.0.0.1:7780"),
+    "quant": os.getenv("WORKER_URL_QUANT", "http://127.0.0.1:7781"),
 }
 
 WORKER_SLACK_PREFIX = {
     "content": "/slack/content",
     "engineering": "/slack/engineering",
     "hr": "/slack/hr",
+    "quant": "/slack/quant",
 }
 
 # channel -> list of (worker_url, prefix) to forward to.
@@ -39,6 +41,7 @@ CHANNEL_WORKERS = {
     os.getenv("SLACK_CHANNEL_CONTENT"): [WORKER_URLS["content"]],
     os.getenv("SLACK_CHANNEL_ENGINEERING"): [WORKER_URLS["engineering"]],
     os.getenv("SLACK_CHANNEL_HR"): [WORKER_URLS["hr"]],
+    os.getenv("SLACK_CHANNEL_QUANT"): [WORKER_URLS["quant"]],
     os.getenv("SLACK_CHANNEL_TOWNHALL"): ALL_WORKERS,
     os.getenv("SLACK_CHANNEL_SOCIAL"): ALL_WORKERS,
 }

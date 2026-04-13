@@ -1,0 +1,86 @@
+{
+  "$schema": "https://agentic-corp/rubric-v1",
+  "name": "content_insight",
+  "version": "1.0.0",
+  "purpose": "Gate for Data Analyst reports on video/web performance before the Content Team acts on them.",
+  "applies_to": ["content/data_analyst"],
+  "reviewed_by": "content/insight_evaluator (Claude, cross-model)",
+
+  "criteria": [
+    {
+      "key": "citation_completeness",
+      "description": "Every numeric claim in the report cites source (platform, video/asset id or filename, time window, N).",
+      "weight": 0.18,
+      "hard_threshold": 9,
+      "failure_examples": [
+        "'CTR was 4.3%' with no source tag",
+        "'engagement is up' with no window or baseline"
+      ]
+    },
+    {
+      "key": "metric_definition_correctness",
+      "description": "Platform-specific metrics are correctly defined and never conflated (YT CTR != TikTok completion rate != IG reach).",
+      "weight": 0.15,
+      "hard_threshold": 8,
+      "failure_examples": [
+        "Comparing YT 'click-through rate' against TikTok 'completion rate' as if they're the same thing",
+        "Citing IG reach where the analyst meant impressions"
+      ]
+    },
+    {
+      "key": "statistical_validity",
+      "description": "Sample size disclosed. CI/p-value or 'directional, not significant' label attached to every delta claim. No naive averages of averages.",
+      "weight": 0.15,
+      "hard_threshold": 7,
+      "notes": "n < 10 or window < 7d without caveat = auto fail."
+    },
+    {
+      "key": "causal_rigor",
+      "description": "No causal language without controls. Confounders (creator identity, topic, timing, platform promotion) acknowledged. Survivorship bias flagged when looking at 'top N'.",
+      "weight": 0.14,
+      "hard_threshold": 7
+    },
+    {
+      "key": "actionability",
+      "description": "Recommends specific next moves tied to team roles (Scriptwriter/Designer/Editor). Recommendations are scoped and testable, not vague ('make it better').",
+      "weight": 0.12,
+      "hard_threshold": 6
+    },
+    {
+      "key": "question_fit",
+      "description": "The report answers the business question that was actually asked. No topic drift. If scope changed, it is disclosed with reason.",
+      "weight": 0.10,
+      "hard_threshold": 7
+    },
+    {
+      "key": "limitations_disclosed",
+      "description": "Known data limitations stated: staleness, platform API quirks, missing segments, TikTok <72h ranking flux.",
+      "weight": 0.08,
+      "hard_threshold": 6
+    },
+    {
+      "key": "visualization_clarity",
+      "description": "Tables/charts (if any) have labeled axes, units, and denominators. No dual-axis tricks, no truncated y-axes without justification.",
+      "weight": 0.08,
+      "hard_threshold": 6
+    }
+  ],
+
+  "verdicts": {
+    "APPROVE_INSIGHT": "All hard_threshold values met AND weighted_score >= 7.0. Safe for Content Team to act on.",
+    "REVISE_INSIGHT": "Any hard_threshold missed OR weighted_score < 7.0. Analyst fixes and resubmits.",
+    "INSUFFICIENT_DATA": "Sample size, time window, or data quality is inadequate to answer the question. Not the analyst's fault -- needs upstream data fix."
+  },
+
+  "auto_block_conditions": [
+    "citation_completeness score < 7 (ungrounded numbers cannot ship)",
+    "metric_definition_correctness score < 6 (wrong metrics mislead the whole team)",
+    "causal language used without disclosed controls AND causal_rigor < 6"
+  ],
+
+  "anti_patterns": [
+    "Evaluator proposing NEW analyses the analyst should run -- evaluator critiques what is there, doesn't expand scope.",
+    "Evaluator rejecting on stylistic preference (tone, emoji usage) -- rubric criteria only.",
+    "Evaluator re-computing the numbers themselves -- that would defeat the cross-model independence. Score what's presented."
+  ]
+}

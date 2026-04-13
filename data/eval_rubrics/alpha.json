@@ -1,0 +1,104 @@
+{
+  "$schema": "https://agentic-corp/rubric-v1",
+  "name": "quant_alpha",
+  "version": "1.0.0",
+  "purpose": "Gate for Quant Team backtest results. A strategy ships only if the harness (hypothesis -> signal -> walk-forward -> evaluator) passes this rubric.",
+  "applies_to": ["quant/crypto_researcher", "quant/equity_researcher", "quant/backtest_engineer"],
+  "reviewed_by": "quant/alpha_evaluator (Claude, cross-model, read-only)",
+  "references": [
+    "AlphaAgent: LLM-Driven Alpha Mining with Regularized Exploration (Tang et al., KDD 2025, arXiv:2502.16789) -- Idea/Factor/Eval 3-agent pattern; AST-based originality + hypothesis-factor alignment + complexity control",
+    "TradingAgents: Multi-Agents LLM Financial Trading Framework (Xiao, Sun, Luo, Wang, arXiv:2412.20138) -- Analyst/Researcher/Trader/Risk Manager role separation; risk manager has veto",
+    "FinCon (Yu et al., NeurIPS 2024, arXiv:2407.06567) -- manager-analyst hierarchy with self-critique; Conceptual Verbal Reinforcement for memory across episodes",
+    "López de Prado (2014) The Deflated Sharpe Ratio -- trial-count adjustment for Sharpe",
+    "Bailey, Borwein, López de Prado, Zhu (2015) The Probability of Backtest Overfitting -- PBO metric",
+    "López de Prado (2018) Advances in Financial Machine Learning, Wiley -- Combinatorial Purged Cross-Validation (Ch. 12)",
+    "Harvey, Liu, Zhu (2016) ...and the Cross-Section of Expected Returns, Review of Financial Studies -- t-stat > 3.0 threshold",
+    "Kakushadze (2016) 101 Formulaic Alphas, arXiv:1601.00991 -- WorldQuant composable-operator factor idiom"
+  ],
+
+  "criteria": [
+    {
+      "key": "temporal_isolation",
+      "description": "Zero lookahead bias. Every feature is computable at decision time using strictly past data. Fundamentals are point-in-time, not restated. Index composition is historically accurate.",
+      "weight": 0.18,
+      "hard_threshold": 10,
+      "auto_block": true,
+      "notes": "This is the ONLY criterion where a miss is unrecoverable. A lookahead bug invalidates every metric downstream."
+    },
+    {
+      "key": "walk_forward_validity",
+      "description": "Minimum 20 non-overlapping walk-forward windows. OOS Sharpe is the aggregate across windows, not cherry-picked. No parameter retuning on test windows.",
+      "weight": 0.16,
+      "hard_threshold": 8,
+      "auto_block_below": 7
+    },
+    {
+      "key": "logic_coherence",
+      "description": "The rationale.md explains why an edge should exist (economic intuition, market structure, behavioral bias). The signal implementation matches the rationale -- no direction flips, no unexplained thresholds.",
+      "weight": 0.14,
+      "hard_threshold": 7,
+      "notes": "AlphaAgent (arXiv:2502.16789) hypothesis-factor alignment check: if the factor drifts from the stated hypothesis, it is likely data-snooped; reject."
+    },
+    {
+      "key": "statistical_significance",
+      "description": "Deflated Sharpe Ratio (Lopez de Prado 2014) reported with trial count. Probability of Backtest Overfitting (Bailey-Lopez de Prado 2015) < 0.5. For newly-claimed alphas, return t-stat > 3.0 (Harvey-Liu-Zhu 2016 factor-zoo correction) unless strategy is explicitly orthogonal to all known factors.",
+      "weight": 0.12,
+      "hard_threshold": 7,
+      "notes": "The 2.0 threshold is the pre-factor-zoo standard; it no longer survives multiple-testing correction. Use 3.0."
+    },
+    {
+      "key": "cost_realism",
+      "description": "Transaction costs applied BEFORE metrics. Cost sensitivity test: strategy survives at 2x baseline cost with Sharpe still > 0.7x the frictionless number. Slippage and funding (for perps) modeled.",
+      "weight": 0.10,
+      "hard_threshold": 7
+    },
+    {
+      "key": "robustness",
+      "description": "Regime-split performance not a disaster in any single regime. Robustness-shuffle test produces ~0 Sharpe (confirming no bug). Strategy does not depend on a single 'lucky' window.",
+      "weight": 0.10,
+      "hard_threshold": 6
+    },
+    {
+      "key": "novelty_vs_baseline",
+      "description": "Strategy shows alpha AFTER orthogonalization against known baselines (buy-hold, 12mo momentum, Fama-French factors as applicable). If fully explained by a known factor, it is not a novel alpha. Equivalent to AlphaAgent's AST-based originality check: measure similarity against the existing factor library.",
+      "weight": 0.08,
+      "hard_threshold": 6
+    },
+    {
+      "key": "risk_profile",
+      "description": "Max drawdown within the spec's allowance. Tail behavior acceptable (no 10-sigma days that break leverage). Correlation with existing book disclosed if applicable.",
+      "weight": 0.06,
+      "hard_threshold": 6
+    },
+    {
+      "key": "kill_conditions_defined",
+      "description": "Hypothesis spec's kill conditions are unambiguous and measurable in live deployment. Signal decay monitor can be built from them.",
+      "weight": 0.06,
+      "hard_threshold": 6
+    }
+  ],
+
+  "verdicts": {
+    "APPROVE_ALPHA": "temporal_isolation = 10 AND all hard_thresholds met AND weighted_score >= 7.5. Safe to proceed to paper trading / small-size deployment.",
+    "REVISE_ALPHA": "Hard thresholds partially missed but issues are fixable within the current spec. Researcher iterates. Max 3 revision rounds before escalation.",
+    "REJECT_ALPHA": "temporal_isolation < 10, OR walk_forward_validity < 7, OR logic_coherence < 6, OR overfit signature (Deflated Sharpe < 0.5 with many variants tested). Close thread. Post-mortem, no resubmission."
+  },
+
+  "auto_block_conditions": [
+    "temporal_isolation < 10 (any lookahead is a hard reject)",
+    "walk_forward_validity < 7 (insufficient windows = untrustworthy Sharpe)",
+    "logic_coherence < 6 (unexplained edge = almost certainly overfit; AlphaAgent alignment check)",
+    "PBO > 0.5 (Bailey-Lopez de Prado 2015: OOS behavior statistically indistinguishable from in-sample overfit)",
+    "Deflated Sharpe < 0.5 with >1 variant tested (Lopez de Prado 2014: trial-count inflation)",
+    "t-stat of returns < 3.0 AND novelty_vs_baseline < 7 (Harvey-Liu-Zhu 2016: fails factor-zoo threshold without orthogonality)",
+    "OOS Sharpe raw > 3.0 AND cost_realism < 8 (almost always missing costs or leakage)",
+    "Robustness-shuffle test returns Sharpe > 0.3 (indicates a bug -- shuffled signals shouldn't be profitable)"
+  ],
+
+  "anti_patterns": [
+    "Evaluator re-running the backtest to 'verify' -- breaks cross-model independence. Score what's presented.",
+    "Evaluator proposing new strategies -- critique the submitted one, don't expand scope.",
+    "Evaluator rejecting on style (code quality, comment density) -- rubric criteria only.",
+    "Accepting shifted success criteria -- if spec said Sharpe > 1.0 and result is 0.8, it FAILED regardless of narrative."
+  ]
+}

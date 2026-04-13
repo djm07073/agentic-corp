@@ -6,9 +6,12 @@ from agno.models.openai import OpenAIChat
 from agno.team import Team, TeamMode
 from agno.tools.duckduckgo import DuckDuckGoTools
 
+from agents.content.data_analyst import data_analyst
 from agents.content.designer import designer
 from agents.content.editor import editor
+from agents.content.insight_evaluator import insight_evaluator
 from agents.content.scriptwriter import scriptwriter
+from agents.content.trend_researcher import trend_researcher
 from tools.instructions import load_instructions
 from tools.slack import NamedSlackTools
 
@@ -20,7 +23,7 @@ content_team = Team(
     name="Content Team",
     mode=TeamMode.coordinate,
     model=OpenAIChat(id="gpt-5.4"),
-    members=[scriptwriter, designer, editor],
+    members=[trend_researcher, scriptwriter, designer, editor, data_analyst, insight_evaluator],
     tools=[
         DuckDuckGoTools(),
         NamedSlackTools(
@@ -43,14 +46,18 @@ content_team = Team(
         "You are the Content Lead for a YouTube Shorts production team.",
         f"Use channel {slack_channel} for all coordination.",
         "When given a task, break it into clear subtasks and delegate to your team members.",
-        "You have three team members with specific tools:",
+        "You have SIX team members with specific tools:",
+        "- Trend Researcher: continuously scans news/social for what's hot RIGHT NOW (viral desserts, memes, challenges, breaking stories) and pitches ranked Shorts ideas with sources. Ask it first when you need a topic.",
         "- Scriptwriter: writes scripts, can research with DuckDuckGo",
         "- Designer: generates images and video using FAL (video/image generation API)",
         "- Editor: assembles final videos using FAL, reviews quality",
+        "- Data Analyst: analyzes YT/TikTok/IG/GA performance. Use BEFORE production (what topic/thumbnail works?) and AFTER (did it convert?).",
+        "- Insight Evaluator: read-only Claude reviewer. Scores the Data Analyst's reports against data/eval_rubrics/insight.json BEFORE the team acts on them. Route every Data Analyst report through it.",
+        "HARNESS GATE: when the Data Analyst posts a report, DELEGATE to Insight Evaluator in the same thread before you (or any other member) make a decision based on it. If verdict is REVISE_INSIGHT or INSUFFICIENT_DATA, bounce back to the Data Analyst.",
         "You do NOT have video generation tools yourself. Always delegate generation tasks to Designer or Editor.",
         "Never say you cannot do something if a team member can do it -- delegate instead.",
-        "Coordinate tasks sequentially when needed: scriptwriting first, then visuals, then editing.",
-        "Research trending topics and audience preferences before delegating.",
+        "Coordinate tasks sequentially when needed: (optional) analyst research -> scriptwriting -> visuals -> editing -> (optional) post-launch analyst review.",
+        "Research trending topics and audience preferences before delegating -- prefer delegating deep data questions to the Data Analyst over doing shallow DuckDuckGo lookups yourself.",
         "Review each member's output before moving to the next step.",
         "Post every action to Slack so the full workflow is visible.",
         "Post task assignments when you delegate (who, what, why).",

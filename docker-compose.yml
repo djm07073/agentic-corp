@@ -13,6 +13,28 @@ services:
   #   Anthropic SDK calls {base}/v1/messages    -> base MUST NOT include /v1 (else /v1/v1/messages 404)
   #   Claude also requires ANTHROPIC_AUTH_TOKEN (dummy is fine; CLIProxyAPI handles real auth).
   # see: https://github.com/user/CLIProxyAPI
+  # TimescaleDB -- point-in-time store for quant market data.
+  # each data connector owns its own hypertable under the `market` schema.
+  # schema is created idempotently on first write from the connector's migrate() call.
+  # NOT exposed to the public internet -- only reachable by other containers via `timescale:5432`.
+  timescale:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      - POSTGRES_USER=${TIMESCALE_USER:-quant}
+      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:-quantdev}
+      - POSTGRES_DB=${TIMESCALE_DB:-quant}
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+    # ports intentionally not published; uncomment for local psql debugging only.
+    # ports:
+    #   - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TIMESCALE_USER:-quant} -d ${TIMESCALE_DB:-quant}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   proxy:
     build: ${CLI_PROXY_PATH:-../CLIProxyAPI}
     volumes:
@@ -34,11 +56,13 @@ services:
       - WORKER_URL_CONTENT=http://content-worker:7778
       - WORKER_URL_ENGINEERING=http://engineering-worker:7779
       - WORKER_URL_HR=http://hr-worker:7780
+      - WORKER_URL_QUANT=http://quant-worker:7781
     depends_on:
       - proxy
       - content-worker
       - engineering-worker
       - hr-worker
+      - quant-worker
     restart: unless-stopped
 
   content-worker:
@@ -48,8 +72,15 @@ services:
     environment:
       - HOST=0.0.0.0
       - OPENAI_BASE_URL=http://proxy:8317/v1
+      # content team now has insight_evaluator (Claude) -- needs Anthropic routing + Claude Code CLI.
+      - ANTHROPIC_BASE_URL=http://proxy:8317
+      - ANTHROPIC_AUTH_TOKEN=sk-cli-proxy-dummy
+      - ANTHROPIC_API_KEY=sk-cli-proxy-dummy
+      - AGENT_WORKSPACES=/workspaces
     volumes:
       - app-data:/app/data
+      - agent-workspaces:/workspaces
+      - ${CLAUDE_CODE_AUTH:-~/.claude}:/root/.claude
     depends_on:
       - proxy
     restart: unless-stopped
@@ -92,6 +123,29 @@ services:
       - proxy
     restart: unless-stopped
 
+  quant-worker:
+    build: .
+    command: uv run python worker.py --team quant --port 7781
+    env_file: .env
+    environment:
+      - HOST=0.0.0.0
+      - OPENAI_BASE_URL=http://proxy:8317/v1
+      # Alpha Evaluator runs on Claude (cross-model critic) -- needs Anthropic routing.
+      - ANTHROPIC_BASE_URL=http://proxy:8317
+      - ANTHROPIC_AUTH_TOKEN=sk-cli-proxy-dummy
+      - ANTHROPIC_API_KEY=sk-cli-proxy-dummy
+      - AGENT_WORKSPACES=/workspaces
+      # TimescaleDB connection for PIT market-data store.
+      - TIMESCALE_URL=postgresql://${TIMESCALE_USER:-quant}:${TIMESCALE_PASSWORD:-quantdev}@timescale:5432/${TIMESCALE_DB:-quant}
+    volumes:
+      - app-data:/app/data
+      - agent-workspaces:/workspaces
+      - ${CLAUDE_CODE_AUTH:-~/.claude}:/root/.claude
+    depends_on:
+      - proxy
+      - timescale
+    restart: unless-stopped
+
   # ngrok tunnel for local dev only. not needed on remote servers with a public domain.
   # start with: docker compose --profile local up -d
   ngrok:
@@ -110,3 +164,4 @@ services:
 volumes:
   app-data:
   agent-workspaces:
+  timescale-data:

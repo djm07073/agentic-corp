@@ -17,6 +17,8 @@ load_dotenv()
 from agno.os.app import AgentOS  # noqa: E402
 from agno.os.interfaces.slack import Slack  # noqa: E402
 
+from tools.heartbeat import heartbeat_lifespan  # noqa: E402
+
 TEAM_REGISTRY = {
     "content": {
         "import": ("agents.content", "content_team"),
@@ -29,6 +31,10 @@ TEAM_REGISTRY = {
     "hr": {
         "import": ("agents.hr", "hr_team"),
         "prefix": "/slack/hr",
+    },
+    "quant": {
+        "import": ("agents.quant", "quant_team"),
+        "prefix": "/slack/quant",
     },
 }
 
@@ -56,7 +62,13 @@ def create_app(team_name: str):
             ),
         ],
     )
-    return agent_os.get_app()
+    app = agent_os.get_app()
+
+    # hourly self-directed work loop for the team lead.
+    # see tools/heartbeat.py. override schedule with HEARTBEAT_CRON / HEARTBEAT_HOURS /
+    # HEARTBEAT_DAYS / HEARTBEAT_TZ, or disable with HEARTBEAT_DISABLED=1.
+    app.router.lifespan_context = lambda a: heartbeat_lifespan(a, team, team_name)
+    return app
 
 
 if __name__ == "__main__":

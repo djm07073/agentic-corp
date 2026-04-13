@@ -6,6 +6,7 @@ from agno.models.openai import OpenAIChat
 from agno.team import Team, TeamMode
 
 from agents.hr.culture_reviewer import culture_reviewer
+from agents.hr.recruiter import recruiter
 from tools.instructions import InstructionTools, PerformanceTools, load_instructions
 from tools.slack import NamedSlackTools
 
@@ -17,7 +18,7 @@ hr_team = Team(
     name="HR Team",
     mode=TeamMode.coordinate,
     model=OpenAIChat(id="gpt-5.4"),
-    members=[culture_reviewer],
+    members=[culture_reviewer, recruiter],
     tools=[
         InstructionTools(),
         PerformanceTools(),
@@ -42,6 +43,7 @@ hr_team = Team(
         f"Use channel {slack_channel_hr} for all HR communications.",
         "Periodically review all team channels to evaluate agent behavior.",
         "Delegate detailed reviews to the Culture Reviewer.",
+        "Delegate workforce planning and new-agent hiring proposals to the Recruiter, who opens PRs to the agents repo when a new role is needed.",
         "Based on review findings, decide on actions:",
         "  - Update agent instructions to improve behavior (write_agent_instructions).",
         "  - Rewrite an agent's instructions completely to effectively replace them (fire and rehire).",

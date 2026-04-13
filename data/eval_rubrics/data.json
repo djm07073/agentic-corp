@@ -1,0 +1,87 @@
+{
+  "$schema": "https://agentic-corp/rubric-v1",
+  "name": "quant_data_connector",
+  "version": "1.0.0",
+  "purpose": "Gate for data-engineering PRs targeting tools/data/market/*. Every quant-facing connector must clear this rubric before merge. The downstream cost of a silent lookahead or restatement bug is invalidation of every backtest that reads this source -- so this gate is strict.",
+  "applies_to": ["quant/data_engineer"],
+  "reviewed_by": "quant/data_evaluator (Claude, cross-model, read-only)",
+  "references": [
+    "López de Prado (2018) Advances in Financial Machine Learning, Wiley -- Ch.4 on structural breaks, Ch.5 on stationarity-aware features, motivation for point-in-time storage",
+    "Bailey & López de Prado (2014) The Deflated Sharpe Ratio -- shows why data quality upstream determines downstream statistical validity",
+    "Harvey, Liu, Zhu (2016) ...and the Cross-Section of Expected Returns, RFS -- the factor-zoo problem is unfixable if data vintage is wrong",
+    "Beauchemin (2018) The Functional Data Engineering Manifesto -- idempotent, immutable, partitioned ingestion",
+    "Great Expectations / Pandera design docs -- schema contract patterns"
+  ],
+
+  "criteria": [
+    {
+      "key": "point_in_time_correctness",
+      "description": "Output rows carry vintage_ts (fetch time) AND effective_ts (when data became publicly knowable). No restated overwrites -- restatements append new vintage rows. For fundamentals: prefer as-reported with filing timestamp over restated. For index composition: historical constituents + IPO/delist dates required. Any 'restated_only=True' source is explicitly labeled and documented.",
+      "weight": 0.22,
+      "hard_threshold": 10,
+      "auto_block": true,
+      "notes": "Non-negotiable. Any violation invalidates every downstream backtest reading this source."
+    },
+    {
+      "key": "lookahead_safety",
+      "description": "No future information leaks into any row's features. Funding rates stamped to publication time (not interval start) with documented delay. Corporate actions use effective dates, not announcement dates as if they were effective. A PIT audit script passes on a historical backfill sample.",
+      "weight": 0.18,
+      "hard_threshold": 10,
+      "auto_block": true
+    },
+    {
+      "key": "schema_contract",
+      "description": "Pandera (or pydantic) schema enforced on every output frame. Dtypes, nullability, ranges, tz consistency, duplicate (symbol, ts) guard. Fails loud on drift. Schema versioned; breaking changes bump a major.",
+      "weight": 0.12,
+      "hard_threshold": 8,
+      "auto_block": true
+    },
+    {
+      "key": "idempotence_and_determinism",
+      "description": "Same (source, as_of_date) inputs produce byte-identical outputs. No uuid/now()/os.urandom in payload. Pagination order deterministic. Checkpointed resume produces same output as fresh backfill.",
+      "weight": 0.10,
+      "hard_threshold": 7
+    },
+    {
+      "key": "reliability_under_failure",
+      "description": "Exponential backoff + Retry-After + quota-header awareness. Checkpointed backfills so a 3-hour pull resumes, not restarts. Transient 5xx/timeout handled. Clear error messaging on auth/quota/ToS failures.",
+      "weight": 0.10,
+      "hard_threshold": 7
+    },
+    {
+      "key": "sanity_checks_wired",
+      "description": "Loader runs inline: NaN rate, gap detection, stale-data detection, duplicate-key guard, monotone-timestamp guard, dtype stability. Violations surface as warnings or hard errors depending on severity. Thresholds documented.",
+      "weight": 0.08,
+      "hard_threshold": 7
+    },
+    {
+      "key": "test_coverage",
+      "description": "vcrpy / responses recorded-fixture tests so CI does not hit live APIs. Schema test + idempotence test + one historical-edge-case test (e.g., KOSPI price-limit change day, BTC halving, symbol change). No skipped tests at merge time.",
+      "weight": 0.08,
+      "hard_threshold": 7
+    },
+    {
+      "key": "security_and_auth",
+      "description": "Credentials read from env only. No tokens in logs, stack traces, or cached fixtures. ToS/rate-limit compliance documented. Scraping only where no API exists AND ToS permits; unclear cases escalated.",
+      "weight": 0.06,
+      "hard_threshold": 8
+    },
+    {
+      "key": "documentation",
+      "description": "README covers: purpose, required env vars, quota/cost notes, PIT guarantees, known gotchas, example usage, last-verified date. If PIT is partially compromised (restated fundamentals, etc.), the compromise is explicit and a recommended conservative lag is given.",
+      "weight": 0.06,
+      "hard_threshold": 7
+    }
+  ],
+
+  "auto_block_conditions": [
+    "point_in_time_correctness < 10 (any restatement overwrite OR missing vintage_ts)",
+    "lookahead_safety < 10 (any detected future-information leak)",
+    "schema_contract < 8 (no pandera schema OR duplicate-key guard missing)",
+    "Secrets or tokens committed to repo at any point in the diff (check git history, not just HEAD)",
+    "Uses today's index composition for historical research (survivorship bias)"
+  ],
+
+  "weighted_approve_threshold": 8.0,
+  "notes": "Approve threshold intentionally higher than alpha.json (8.0 vs 7.5). A bad connector is more dangerous than a bad alpha because it silently contaminates every alpha that reads it."
+}
