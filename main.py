@@ -11,12 +11,37 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from slack_sdk import WebClient
 from starlette.responses import JSONResponse
+
+PR_THREADS_DB = Path("data/pr_threads.db")
+
+
+def _init_pr_threads_db():
+    """create the PR threads table if it doesn't exist. schema per issue #11:
+    (repo, pr_number) composite primary key, created_at tracking.
+    """
+    PR_THREADS_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(PR_THREADS_DB)
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS pr_threads ("
+            "repo TEXT NOT NULL, "
+            "pr_number INTEGER NOT NULL, "
+            "thread_ts TEXT NOT NULL, "
+            "created_at TEXT DEFAULT (datetime('now')), "
+            "PRIMARY KEY (repo, pr_number)"
+            ")"
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 load_dotenv()
 
@@ -140,15 +165,11 @@ def _extract_github_mention(event: str, data: dict) -> dict | None:
         context = f"comment on issue #{issue.get('number')} \"{issue.get('title')}\""
         url = comment.get("html_url", "")
 
-    elif event == "pull_request" and data.get("action") in ("opened", "edited", "review_requested"):
+    elif event == "pull_request" and data.get("action") in ("opened", "edited"):
         pr = data.get("pull_request", {})
         body = (pr.get("body") or "") + " " + (pr.get("title") or "")
         context = f"PR #{pr.get('number')} \"{pr.get('title')}\""
         url = pr.get("html_url", "")
-        if data.get("action") == "review_requested":
-            reviewer = data.get("requested_reviewer", {}).get("login", "")
-            if reviewer == GITHUB_AGENT_USERNAME:
-                body = mention
 
     elif event == "pull_request_review_comment" or event == "pull_request_review":
         comment = data.get("comment") or data.get("review") or {}
@@ -169,6 +190,139 @@ def _extract_github_mention(event: str, data: dict) -> dict | None:
     }
 
 
+def get_pr_thread(repo: str, pr_number: int) -> str | None:
+    """look up the Slack thread_ts for a given PR. returns None if not found
+    or if DB is inaccessible (we degrade to creating a new thread rather than
+    crashing the webhook)."""
+    try:
+        _init_pr_threads_db()
+        conn = sqlite3.connect(PR_THREADS_DB)
+        try:
+            row = conn.execute(
+                "SELECT thread_ts FROM pr_threads WHERE repo = ? AND pr_number = ?",
+                (repo, pr_number),
+            ).fetchone()
+            return row[0] if row else None
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"warning: could not read pr_threads DB: {e}")
+        return None
+
+
+def save_pr_thread(repo: str, pr_number: int, thread_ts: str) -> None:
+    """atomically persist a PR -> thread_ts mapping. INSERT OR REPLACE so
+    concurrent review_requested webhooks don't lose updates."""
+    try:
+        _init_pr_threads_db()
+        conn = sqlite3.connect(PR_THREADS_DB)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO pr_threads (repo, pr_number, thread_ts) "
+                "VALUES (?, ?, ?)",
+                (repo, pr_number, thread_ts),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"warning: could not write pr_threads DB: {e}")
+
+
+def _is_review_request(event: str, data: dict) -> dict | None:
+    """check if this is a PR review request for the agent account.
+    returns PR details or None.
+    """
+    if event != "pull_request":
+        return None
+    if data.get("action") != "review_requested":
+        return None
+    reviewer = data.get("requested_reviewer", {}).get("login", "")
+    if reviewer != GITHUB_AGENT_USERNAME:
+        return None
+
+    pr = data.get("pull_request", {})
+    repo = data.get("repository", {}).get("full_name", "")
+    return {
+        "repo": repo,
+        "pr_number": pr.get("number"),
+        "title": pr.get("title", ""),
+        "url": pr.get("html_url", ""),
+        "sender": data.get("sender", {}).get("login", ""),
+        "head": pr.get("head", {}).get("ref", ""),
+        "base": pr.get("base", {}).get("ref", ""),
+    }
+
+
+async def _handle_pr_review(pr_info: dict):
+    """handle a PR review request: post to Slack (or reuse thread) and trigger review."""
+    slack = WebClient(token=SLACK_TOKEN)
+    owner_mention = f"<@{SLACK_OWNER_USER_ID}> " if SLACK_OWNER_USER_ID else ""
+    owner_ref = f"<@{SLACK_OWNER_USER_ID}>" if SLACK_OWNER_USER_ID else "the owner"
+    repo = pr_info["repo"]
+    pr_number = pr_info["pr_number"]
+    pr_display = f"{repo}#{pr_number}"  # human-readable, not used as DB key
+
+    # check if we already have a thread for this PR
+    thread_ts = get_pr_thread(repo, pr_number)
+    is_rereview = thread_ts is not None
+
+    if is_rereview:
+        # re-review: post in the existing thread
+        slack.chat_postMessage(
+            channel=SLACK_CHANNEL_ENGINEERING,
+            text=f"{owner_mention}Re-review requested for *{pr_display}*: \"{pr_info['title']}\"\n{pr_info['url']}",
+            thread_ts=thread_ts,
+            username="GitHub",
+            icon_emoji=":octocat:",
+        )
+    else:
+        # first review: create a new thread
+        result = slack.chat_postMessage(
+            channel=SLACK_CHANNEL_ENGINEERING,
+            text=(
+                f"{owner_mention}*Review requested: {pr_display}*\n"
+                f">\"{pr_info['title']}\"\n"
+                f">from @{pr_info['sender']}\n"
+                f">{pr_info['head']} -> {pr_info['base']}\n"
+                f">{pr_info['url']}"
+            ),
+            username="GitHub",
+            icon_emoji=":octocat:",
+        )
+        thread_ts = result["ts"]
+        save_pr_thread(repo, pr_number, thread_ts)
+
+    # trigger engineering team to review
+    eng_worker = WORKER_URLS["engineering"]
+    review_type = "Re-review" if is_rereview else "Review"
+    task_message = (
+        f"{review_type} requested for PR #{pr_info['pr_number']} in {pr_info['repo']}:\n"
+        f"Title: {pr_info['title']}\n"
+        f"Branch: {pr_info['head']} -> {pr_info['base']}\n"
+        f"URL: {pr_info['url']}\n\n"
+        f"STEPS:\n"
+        f"1. Use get_pr_diff(repo=\"{pr_info['repo']}\", pr_number={pr_info['pr_number']}) to read the changes.\n"
+        f"2. Review the diff for correctness, style, security, and completeness.\n"
+        f"3. Post your review findings in the Slack thread.\n"
+        f"4. Use review_pr(repo=\"{pr_info['repo']}\", pr_number={pr_info['pr_number']}, body=\"...\", action=\"approve\" or \"request-changes\") to submit your review on GitHub.\n"
+        f"5. If requesting changes, use comment_on_issue to leave specific file-level feedback.\n\n"
+        f"IMPORTANT RULES:\n"
+        f"1. Use ONLY send_message_thread(channel=\"{SLACK_CHANNEL_ENGINEERING}\", thread_ts=\"{thread_ts}\", text=...) for all Slack responses.\n"
+        f"2. NEVER use send_message. Only send_message_thread.\n"
+        f"3. Mention {owner_ref} in your first reply.\n"
+    )
+    async with httpx.AsyncClient() as client:
+        try:
+            await client.post(
+                f"{eng_worker}/teams/engineering-team/runs",
+                data={"message": task_message, "stream": "false"},
+                timeout=5,
+            )
+        except httpx.ReadTimeout:
+            pass
+
+
 @app.post("/github/webhooks")
 async def github_webhook(request: Request):
     """receive GitHub webhooks and post to #engineering when the agent account is mentioned."""
@@ -181,7 +335,6 @@ async def github_webhook(request: Request):
     event = request.headers.get("X-GitHub-Event", "")
     data = json.loads(body)
 
-    # ping event from webhook setup
     if event == "ping":
         return {"status": "ok", "message": "pong"}
 
@@ -190,13 +343,20 @@ async def github_webhook(request: Request):
     if sender == GITHUB_AGENT_USERNAME:
         return {"status": "ok", "skipped": "self-triggered"}
 
+    # dedicated PR review flow
+    pr_info = _is_review_request(event, data)
+    if pr_info:
+        await _handle_pr_review(pr_info)
+        return {"status": "ok", "action": "pr_review_triggered"}
+
+    # general mention flow
     mention = _extract_github_mention(event, data)
     if not mention:
         return {"status": "ok"}
 
-    # post notification to #engineering, mention the owner, and capture the thread ts
     slack = WebClient(token=SLACK_TOKEN)
     owner_mention = f"<@{SLACK_OWNER_USER_ID}> " if SLACK_OWNER_USER_ID else ""
+    owner_ref = f"<@{SLACK_OWNER_USER_ID}>" if SLACK_OWNER_USER_ID else "the owner"
     slack_message = (
         f"{owner_mention}*GitHub mention in {mention['repo']}*\n"
         f">{mention['context']}\n"
@@ -212,10 +372,7 @@ async def github_webhook(request: Request):
     )
     thread_ts = result["ts"]
 
-    # trigger the engineering team directly via Agno API.
-    # include the thread_ts so the team replies under the notification.
     eng_worker = WORKER_URLS["engineering"]
-    owner_ref = f"<@{SLACK_OWNER_USER_ID}>" if SLACK_OWNER_USER_ID else "the owner"
     task_message = (
         f"GitHub task from @{mention['sender']} in {mention['repo']}:\n"
         f"{mention['context']}\n"
@@ -227,7 +384,6 @@ async def github_webhook(request: Request):
         f"3. Mention {owner_ref} in your first reply so they get notified.\n"
         f"4. Review this and take action."
     )
-    # fire-and-forget: don't await since team runs take minutes
     async with httpx.AsyncClient() as client:
         try:
             await client.post(
@@ -236,7 +392,7 @@ async def github_webhook(request: Request):
                 timeout=5,
             )
         except httpx.ReadTimeout:
-            pass  # expected -- the team run continues in the background
+            pass
 
     return {"status": "ok", "mention": "forwarded to slack and engineering team"}
 
