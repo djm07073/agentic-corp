@@ -38,7 +38,8 @@ services:
   proxy:
     build: ${CLI_PROXY_PATH:-../CLIProxyAPI}
     volumes:
-      - ${CLI_PROXY_AUTH:-~/.cli-proxy-api}:/root/.cli-proxy-api
+      # Docker Compose does not expand ~, so use ${HOME}. override with CLI_PROXY_AUTH for non-standard locations.
+      - ${CLI_PROXY_AUTH:-${HOME}/.cli-proxy-api}:/root/.cli-proxy-api
       - ${CLI_PROXY_PATH:-../CLIProxyAPI}/config.yaml:/CLIProxyAPI/config.yaml:ro
     # no ports exposed -- only reachable by other containers via http://proxy:8317
     restart: unless-stopped
@@ -102,10 +103,16 @@ services:
       - ANTHROPIC_API_KEY=sk-cli-proxy-dummy
       - AGENT_WORKSPACES=/workspaces
     volumes:
-      - app-data:/app/data
+      - ./data:/app/data
       - agent-workspaces:/workspaces
       # Claude Code OAuth credentials. Run `claude login` on the host first.
       - ${CLAUDE_CODE_AUTH:-~/.claude}:/root/.claude
+      # mount only the codex auth file (not the full ~/.codex directory) so the
+      # container cannot read sessions, history, memories, etc.
+      # mounted read-write because codex refreshes OAuth tokens in this file.
+      # Docker Compose does not expand ~, so use an absolute path. defaults to
+      # ${HOME}/.codex/auth.json. override with CODEX_AUTH_FILE for non-standard locations.
+      - ${CODEX_AUTH_FILE:-${HOME}/.codex/auth.json}:/root/.codex/auth.json
     depends_on:
       - proxy
     restart: unless-stopped
@@ -118,7 +125,7 @@ services:
       - HOST=0.0.0.0
       - OPENAI_BASE_URL=http://proxy:8317/v1
     volumes:
-      - app-data:/app/data
+      - ./data:/app/data
     depends_on:
       - proxy
     restart: unless-stopped

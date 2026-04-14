@@ -22,6 +22,20 @@ class CodexTools(Toolkit):
         repo_name = repo.split("/")[-1] if "/" in repo else repo
         return str(WORKSPACES_DIR / repo_name)
 
+    def _build_env(self) -> dict:
+        """build env for subprocess. configures git to use GITHUB_TOKEN for
+        github HTTPS clones via in-memory env vars (no token written to disk).
+        """
+        env = {**os.environ, "GITHUB_TOKEN": os.getenv("GITHUB_TOKEN", "")}
+        token = os.getenv("GITHUB_TOKEN", "")
+        if token:
+            # configure git via environment so the token never touches disk.
+            # see: https://git-scm.com/docs/git-config#ENVIRONMENT
+            env["GIT_CONFIG_COUNT"] = "1"
+            env["GIT_CONFIG_KEY_0"] = f"url.https://x-access-token:{token}@github.com/.insteadOf"
+            env["GIT_CONFIG_VALUE_0"] = "https://github.com/"
+        return env
+
     def run_codex(self, task: str, repo: str = "") -> str:
         """run codex CLI in full-auto mode to implement a coding task.
         task: clear description of what to build, fix, or change.
@@ -46,10 +60,7 @@ class CodexTools(Toolkit):
                 capture_output=True,
                 text=True,
                 timeout=600,
-                env={
-                    **os.environ,
-                    "GITHUB_TOKEN": os.getenv("GITHUB_TOKEN", ""),
-                },
+                env=self._build_env(),
             )
 
             try:
@@ -106,10 +117,7 @@ class CodexTools(Toolkit):
                 capture_output=True,
                 text=True,
                 timeout=300,
-                env={
-                    **os.environ,
-                    "GITHUB_TOKEN": os.getenv("GITHUB_TOKEN", ""),
-                },
+                env=self._build_env(),
             )
 
             try:
